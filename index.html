@@ -980,7 +980,15 @@ async function onAck(env, peer) {
   if (!out) return;
   if (out.timer) clearTimeout(out.timer);
   S.outbox.delete(info.ref);
-  if (S.outbox.size === 0) {
+  /*
+   * "Have all peers got it?" is a question about THIS send, not about the whole
+   * outbox. Testing S.outbox.size meant a leftover entry from an earlier failed
+   * send - one still counting down its own retry - made a perfectly good
+   * delivery report "waiting for the rest" and never clear the box.
+   */
+  var pending = 0;
+  S.outbox.forEach(function (o) { if (o.group === out.group) pending++; });
+  if (pending === 0) {
     setSendStatus("ok", "Delivered — the other machine has it.");
     // Only clear the box if it still holds the text that was just delivered. A
     // paced paste can take minutes to confirm, and the user may well have typed
@@ -1065,7 +1073,7 @@ async function sendToPeer(to, packed, total, group, ids) {
     frames.push(envelope({ typ: "msg", id: id, to: to, n: i, total: total, iv: sealed.iv, d: payload.substr(i * CHUNK_CHARS, CHUNK_CHARS) }));
   }
 
-  var out = { frames: frames, to: to, timer: null, attempt: 1, total: total, text: group.text };
+  var out = { frames: frames, to: to, timer: null, attempt: 1, total: total, text: group.text, group: group };
   S.outbox.set(id, out);
 
   var results = await Promise.all(frames.map(function (f) {

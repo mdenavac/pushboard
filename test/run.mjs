@@ -47,6 +47,39 @@ function testPhrase(page) {
   return page.evaluate(() => window.__pb.genPhrase(6).join(' '));
 }
 
+/**
+ * When the live check fails, say WHY. "Rate limited, wait a few minutes" was
+ * wrong the first three times it mattered: the causes are distinguishable, and
+ * the difference between them is minutes, hours, or until midnight UTC.
+ */
+async function diagnoseLiveRelay() {
+  let health;
+  try {
+    const r = await fetch('https://ntfy.sh/v1/health', { signal: AbortSignal.timeout(10000) });
+    health = r.ok ? 'reachable' : `health HTTP ${r.status}`;
+  } catch {
+    return 'ntfy.sh is not reachable at all from this network (connection timed out) — ' +
+           'this is a fail2ban IP block, which lasts 1-4 hours';
+  }
+  try {
+    const r = await fetch(`https://ntfy.sh/pbdiag${Math.floor(Math.random() * 1e9)}?cache=no&firebase=no`,
+      { method: 'POST', body: 'diag', signal: AbortSignal.timeout(10000) });
+    if (r.ok) return `${health}, and publishing works — the failure is in the app, not the relay`;
+    const body = await r.text().catch(() => '');
+    let code = 0;
+    try { code = (JSON.parse(body) || {}).code | 0; } catch {}
+    if (code === 42908 || code === 42903) {
+      const reset = new Date(); reset.setUTCHours(24, 0, 0, 0);
+      const mins = Math.round((reset - Date.now()) / 60000);
+      return `this IP has used up ntfy.sh's 250 messages/day; it resets at midnight UTC, in ~${Math.floor(mins / 60)}h ${mins % 60}m`;
+    }
+    if (code === 42901) return 'this IP is being rate limited (request rate) — a few minutes should clear it';
+    return `${health}, but publishing returned HTTP ${r.status} ${body.slice(0, 120)}`;
+  } catch (e) {
+    return `${health}, but publishing failed: ${String(e.message || e)}`;
+  }
+}
+
 async function openApp(browser, url, label) {
   const ctx = await browser.newContext();               // separate origin storage per "machine"
   const page = await ctx.newPage();
@@ -590,6 +623,7 @@ async function main() {
   // run of refusals the app must stop publishing and say so, not dig deeper.
   {
     const before = relay.state.published + relay.state.rejected;
+    const base = await A.page.evaluate(() => window.__pb.S.outbox.size);
     const tripped = await A.page.evaluate(() => {
       for (let i = 0; i < 12; i++) window.__pb.onPushback();
       return window.__pb.Q.openUntil > Date.now();
@@ -620,8 +654,8 @@ async function main() {
     // and would make the next real delivery report "waiting for the rest".
     await sleep(500);
     const stale = await A.page.evaluate(() => window.__pb.S.outbox.size);
-    check('a send that never left leaves nothing behind to retry', stale === 0,
-      `${stale} stale outbox entry/entries`);
+    check('a send that never left leaves nothing behind to retry', stale === base,
+      `${stale - base} stale outbox entry/entries`);
     await A.page.evaluate(() => {
       const Q = window.__pb.Q;
       Q.openUntil = 0; Q.fails = 0; Q.throttled = false; Q.paused = 0;
@@ -715,8 +749,8 @@ async function main() {
     await sendAndExpect(L1, L2, 'live round trip over ntfy.sh', 'a message crosses the public internet', 90000);
     await L1.ctx.close(); await L2.ctx.close();
   } catch (e) {
-    check('live relay round trip', false,
-      `${e.message.split('\n')[0]} — if this is a 429, the runner's IP is rate limited; wait a few minutes`);
+    const why = await diagnoseLiveRelay();
+    check('live relay round trip', false, `${String(e.message || e).split('\n')[0]} — ${why}`);
   }
 
   await browser.close();

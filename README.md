@@ -238,6 +238,21 @@ The rest follows from the same arithmetic:
 
 A one-frame message is instant. A large paste is visibly paced, and says so.
 
+### If sending stops working
+
+The relay's limits are per **IP address**, and everything behind one office NAT shares them.
+Pushboard names the cause rather than showing a generic error, and diagnostics has a *Relay
+reachable* row:
+
+| What you see | What it means | What to do |
+| --- | --- | --- |
+| *the relay is pacing us* | Request rate exceeded. Normal on a big paste. | Nothing; it self-corrects. |
+| *sending paused, N minutes* | Twelve refusals in a row — the breaker tripped. | Wait; it re-checks by itself. |
+| *daily limit reached* | This network used its 250 messages for today. | Wait for midnight UTC, or use a different network — a phone hotspot has its own IP and works immediately. |
+| *relay not reachable* | The IP is fail2ban'd at the network level. | 1 hour, up to 4 for repeats. Nothing else clears it. |
+
+Receiving is unaffected by all of these — only publishing is metered.
+
 ### If the relay is unreachable
 
 There is no officially documented public alternative to `ntfy.sh`. If it is down, or your
