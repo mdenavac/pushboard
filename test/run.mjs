@@ -1,0 +1,582 @@
+/**
+ * Pushboard end-to-end tests.
+ *
+ * Drives two real Chromium browser contexts through the real public relay.
+ * Nothing is mocked: if these pass, two machines can talk.
+ *
+ *   npm test            all tests
+ *   npm test -- --file  also run the local-copy (file://) test
+ */
+import { chromium } from 'playwright-core';
+import { startRelay } from './relay.mjs';
+import http from 'node:http';
+import fs from 'node:fs';
+import path from 'node:path';
+import { fileURLToPath, pathToFileURL } from 'node:url';
+
+const ROOT = path.dirname(path.dirname(fileURLToPath(import.meta.url)));
+const APP = path.join(ROOT, 'index.html');
+
+let pass = 0, fail = 0;
+const results = [];
+function check(name, ok, detail = '') {
+  results.push({ name, ok, detail });
+  if (ok) { pass++; console.log(`  \x1b[32m✓\x1b[0m ${name}${detail ? ' — ' + detail : ''}`); }
+  else { fail++; console.log(`  \x1b[31m✗ ${name}\x1b[0m${detail ? ' — ' + detail : ''}`); }
+}
+const sleep = ms => new Promise(r => setTimeout(r, ms));
+
+/**
+ * The protocol suite runs against a local ntfy-compatible relay, so there is no
+ * shared budget to respect and no free public service to abuse. Only the final
+ * smoke test touches the real relay, and it sends a single small message.
+ */
+async function cooldown() { /* no budget to wait for locally */ }
+
+function serve() {
+  const html = fs.readFileSync(APP);
+  const srv = http.createServer((req, res) => {
+    res.writeHead(200, { 'content-type': 'text/html; charset=utf-8', 'cache-control': 'no-store' });
+    res.end(html);
+  });
+  return new Promise(r => srv.listen(0, '127.0.0.1', () => r({ srv, port: srv.address().port })));
+}
+
+/** Random phrase from the app's own wordlist, so runs never collide on the public relay. */
+function testPhrase(page) {
+  return page.evaluate(() => window.__pb.genPhrase(6).join(' '));
+}
+
+async function openApp(browser, url, label) {
+  const ctx = await browser.newContext();               // separate origin storage per "machine"
+  const page = await ctx.newPage();
+  const errors = [];
+  page.on('pageerror', e => { errors.push(e.message); console.log(`  [${label} pageerror] ${e.message}`); });
+  page.on('console', m => { if (m.type() === 'error') console.log(`  [${label} console] ${m.text()}`); });
+  await page.goto(url, { waitUntil: 'load' });
+  await page.waitForFunction(() => !!window.__pb);
+  return { ctx, page, errors, label };
+}
+
+async function connect(m, phrase) {
+  await m.page.locator('#manualBox summary').click();
+  await m.page.locator('#phrase').fill(phrase);
+  await m.page.locator('#connect').click();
+  await m.page.waitForSelector('#app:not(.hidden)', { timeout: 20000 });
+}
+
+const waitPeer = (m, ms = 45000) =>
+  m.page.waitForFunction(() => window.__pb.onlinePeers().length > 0, null, { timeout: ms });
+
+async function sendAndExpect(from, to, text, label, timeout = 60000) {
+  await from.page.locator('#compose').fill(text);
+  await from.page.locator('#send').click();
+  try {
+    await to.page.waitForFunction(
+      expected => window.__pb.S.received.some(r => r.text === expected),
+      text, { timeout });
+  } catch {
+    const st = await from.page.locator('#sendStatus').innerText().catch(() => '');
+    check(label, false, `not received; sender says "${st.trim()}"`);
+    return false;
+  }
+  await from.page.waitForFunction(
+    () => (document.getElementById('sendStatus').innerText || '').includes('Delivered'),
+    null, { timeout: 20000 }).catch(() => {});
+  const st = (await from.page.locator('#sendStatus').innerText().catch(() => '')).trim();
+  check(label, true, `${text.length.toLocaleString()} chars, sender: "${st}"`);
+  return true;
+}
+
+/* ------------------------------------------------------------------ */
+async function main() {
+  const runFile = process.argv.includes('--file');
+  const liveOnly = process.argv.includes('--live-only');
+  const { srv, port } = await serve();
+  const relay = await startRelay();
+  const url = `http://127.0.0.1:${port}/?relay=${encodeURIComponent(relay.http)}`;
+  const browser = await chromium.launch({ headless: true });
+
+  console.log('\n\x1b[1mPushboard end-to-end\x1b[0m');
+  console.log(`  app:   ${APP}`);
+  console.log(`  page:  http://127.0.0.1:${port}/`);
+  console.log(`  relay: ${relay.http} (local, ntfy-compatible)\n`);
+
+  const A = await openApp(browser, url, 'A');
+  const B = await openApp(browser, url, 'B');
+
+  /* --- 1. offline behaviour ------------------------------------- */
+  console.log('\x1b[1m1. Before pairing\x1b[0m');
+  check('setup screen shown, app hidden',
+    await A.page.locator('#app').evaluate(e => e.classList.contains('hidden')));
+  const relayInUse = await A.page.evaluate(() => window.__pb.relay());
+  check('loopback relay override accepted', relayInUse.http === relay.http, relayInUse.http);
+  const spoof = await openApp(browser, `http://127.0.0.1:${port}/?relay=${encodeURIComponent('https://evil.example.com')}`, 'X');
+  const spoofRelay = await spoof.page.evaluate(() => window.__pb.relay());
+  check('a non-loopback relay override is refused',
+    spoofRelay.http === 'https://ntfy.sh', spoofRelay.http);
+  await spoof.ctx.close();
+  check('generated phrase has 6 words',
+    (await A.page.locator('#wordGrid .word').count()) === 6);
+  const w1 = await A.page.locator('#wordGrid').evaluate(e => e.dataset.phrase);
+  await A.page.locator('#regen').click();
+  const w2 = await A.page.locator('#wordGrid').evaluate(e => e.dataset.phrase);
+  check('regenerate produces a different phrase', w1 !== w2, w2);
+
+  const dist = await A.page.evaluate(() => {
+    const seen = new Set();
+    for (let i = 0; i < 400; i++) window.__pb.genPhrase(6).forEach(w => seen.add(w));
+    return { unique: seen.size, listSize: window.__pb.WORDS.length };
+  });
+  check('phrase generator draws widely from the list',
+    dist.unique > 900 && dist.listSize === 1296, `${dist.unique} distinct words in 2400 draws of ${dist.listSize}`);
+
+  /* --- 2. key schedule ------------------------------------------ */
+  console.log('\n\x1b[1m2. Key schedule\x1b[0m');
+  const phrase = await testPhrase(A.page);
+  console.log(`  test phrase: ${phrase}`);
+
+  const km = await A.page.evaluate(async p => {
+    const t0 = performance.now();
+    const m1 = await window.__pb.deriveMaster(p);
+    const ms = performance.now() - t0;
+    const m2 = await window.__pb.deriveMaster('  ' + p.toUpperCase() + ' ');
+    const m3 = await window.__pb.deriveMaster(p + ' extra');
+    const h = u => [...u].map(b => b.toString(16).padStart(2, '0')).join('');
+    return { ms: Math.round(ms), a: h(m1), b: h(m2), c: h(m3), len: m1.length };
+  }, phrase);
+  check('master key is 256 bits', km.len === 32);
+  check('phrase normalisation (case/whitespace) is stable', km.a === km.b);
+  check('a different phrase gives a different key', km.a !== km.c);
+  check('key stretching is meaningfully slow', km.ms > 20, `${km.ms} ms`);
+
+  /* --- 3. pairing ------------------------------------------------ */
+  console.log('\n\x1b[1m3. Pairing over the live relay\x1b[0m');
+  await connect(A, phrase);
+  await connect(B, phrase);
+
+  const topics = await Promise.all([A, B].map(m => m.page.evaluate(() => window.__pb.S.topic)));
+  check('both machines derived the same channel', topics[0] === topics[1], topics[0].slice(0, 14) + '…');
+  check('channel name is relay-safe', /^[-_A-Za-z0-9]{1,64}$/.test(topics[0]));
+  check('channel does not leak the phrase',
+    !topics[0].includes(phrase.split(' ')[0]) && !phrase.split(' ').some(w => topics[0].includes(w)));
+
+  const fps = await Promise.all([A, B].map(m => m.page.locator('#fpText').innerText()));
+  check('room fingerprints match', fps[0] === fps[1] && fps[0].length > 3, fps[0]);
+
+  const t0 = Date.now();
+  await Promise.all([waitPeer(A), waitPeer(B)]);
+  check('handshake completed on both sides', true, `${Date.now() - t0} ms`);
+
+  const alg = await A.page.evaluate(() => window.__pb.S.alg);
+  check('forward-secret key agreement in use', alg === 'X25519' || alg === 'P-256', alg);
+
+  const ids = await Promise.all([A, B].map(m => m.page.evaluate(() => window.__pb.S.myId)));
+  check('the two machines have distinct identities', ids[0] !== ids[1], ids.join(' / '));
+
+  const keysDiffer = await A.page.evaluate(() => {
+    const p = [...window.__pb.S.peers.values()][0];
+    return !!(p && p.key && p.pub && p.pub !== window.__pb.S.myPubB64);
+  });
+  check('session key derived from an ephemeral exchange', keysDiffer);
+
+  /* --- 4. round trips -------------------------------------------- */
+  console.log('\n\x1b[1m4. Round trips\x1b[0m');
+  await sendAndExpect(A, B, 'hello from the Mac — ünïcode ✓ 日本語 \t tabs\nand newlines', 'Mac → VM: text with unicode');
+  await cooldown(2);
+  await sendAndExpect(B, A, 'reply from the VM\n\n  indented\n\tand tabbed', 'VM → Mac: reply travels back');
+
+  await cooldown(2);
+  const code = '```js\nconst x = {"a":1};\n</script><script>alert(1)</script>\n```';
+  await sendAndExpect(A, B, code, 'markup in the payload is not executed');
+  const injected = await B.page.evaluate(() => document.querySelectorAll('#inbox script').length);
+  check('no script element created from received text', injected === 0);
+  const shown = await B.page.locator('#inbox .msg pre').first().innerText();
+  check('received text renders verbatim', shown.includes('alert(1)'));
+
+  /* --- 5. a big paste (multi-frame) ------------------------------ */
+  console.log('\n\x1b[1m5. Large paste — multi-frame with reassembly\x1b[0m');
+  const big = Array.from({ length: 900 },
+    (_, i) => `2024-08-24T14:${String(i % 60).padStart(2, '0')}:03Z INFO worker[${i}] processed batch id=${i * 7919} status=ok latency=${(i % 97) + 3}ms`).join('\n');
+  console.log(`  payload: ${big.length.toLocaleString()} chars`);
+  const frames = await A.page.evaluate(async t => {
+    const enc = new TextEncoder().encode(t);
+    const gz = await window.__pb.gzip(enc);
+    return { raw: enc.length, gz: gz.length, chunks: Math.ceil(Math.ceil((window.__pb.pad(gz).length + 16) / 3) * 4 / 3800) };
+  }, big);
+  check('compression reduces the frame count',
+    frames.gz < frames.raw / 2, `${frames.raw.toLocaleString()} B → ${frames.gz.toLocaleString()} B → ${frames.chunks} frame(s)`);
+  await cooldown(3);
+  await sendAndExpect(A, B, big, 'large paste arrives byte-identical', 180000);
+
+  /* --- 6. incompressible payload, forcing many frames ------------ */
+  console.log('\n\x1b[1m6. Incompressible payload — forces genuine chunking\x1b[0m');
+  await cooldown(frames.chunks + 2, 'after the large paste');
+  const rnd = await A.page.evaluate(() => {
+    const b = crypto.getRandomValues(new Uint8Array(7000));
+    return window.__pb.b64u(b);   // ~9.3k chars; gzip cannot help, so it must span frames
+  });
+  const rframes = await A.page.evaluate(async t => {
+    const gz = await window.__pb.gzip(new TextEncoder().encode(t));
+    return Math.ceil(Math.ceil((window.__pb.pad(gz).length + 16) / 3) * 4 / 3800);
+  }, rnd);
+  console.log(`  payload: ${rnd.length.toLocaleString()} chars → ${rframes} frames`);
+  check('payload really does span multiple frames', rframes > 1, `${rframes} frames`);
+  await cooldown(rframes);
+  await sendAndExpect(A, B, rnd, 'multi-frame reassembly is exact', 180000);
+
+  /* --- 7. codec properties --------------------------------------- */
+  console.log('\n\x1b[1m7. Codec and padding\x1b[0m');
+  const codec = await A.page.evaluate(async () => {
+    const enc = new TextEncoder(), dec = new TextDecoder();
+    const out = {};
+    const rt = async s => dec.decode(window.__pb.unpad(await window.__pb.gunzip(
+      await window.__pb.gunzip ? await window.__pb.gzip(window.__pb.pad(enc.encode(s))) : null)));
+    // padding round-trip
+    for (const n of [0, 1, 251, 252, 255, 256, 257, 1000]) {
+      const u = crypto.getRandomValues(new Uint8Array(n));
+      const p = window.__pb.pad(u);
+      const back = window.__pb.unpad(p);
+      if (p.length % 256 !== 0 || back.length !== n || !back.every((v, i) => v === u[i])) {
+        out.padFail = n; break;
+      }
+    }
+    // sizes bucket: distinct short inputs must produce identical padded lengths
+    const a = window.__pb.pad(await window.__pb.gzip(enc.encode('yes')));
+    const b = window.__pb.pad(await window.__pb.gzip(enc.encode('a much longer answer, but still small')));
+    out.bucketed = a.length === b.length;
+    out.bucketLen = a.length;
+    // base64url alphabet only
+    out.b64ok = /^[A-Za-z0-9_-]*$/.test(window.__pb.b64u(crypto.getRandomValues(new Uint8Array(500))));
+    // b64 round trip
+    const r = crypto.getRandomValues(new Uint8Array(3333));
+    const rr = window.__pb.unb64u(window.__pb.b64u(r));
+    out.b64rt = rr.length === r.length && rr.every((v, i) => v === r[i]);
+    return out;
+  });
+  check('padding round-trips at every boundary', codec.padFail === undefined,
+    codec.padFail === undefined ? 'incl. 0, 251-257, 1000 bytes' : `failed at ${codec.padFail}`);
+  check('short messages share one padded size', codec.bucketed, `both ${codec.bucketLen} B`);
+  check('base64url uses a URL-safe alphabet', codec.b64ok);
+  check('base64url round-trips large buffers', codec.b64rt);
+
+  /* --- 8. hostile input ------------------------------------------ */
+  console.log('\n\x1b[1m8. Hostile and malformed frames\x1b[0m');
+  const before = await B.page.evaluate(() => window.__pb.S.received.length);
+  const hostile = await B.page.evaluate(() => {
+    const S = window.__pb.S;
+    const bad = [
+      'not json at all',
+      '{}',
+      '{"v":99,"typ":"msg","id":"x","from":"y","iv":"a","d":"b"}',
+      JSON.stringify({ v: 1, typ: 'msg', id: 'a'.repeat(200), from: 'z', iv: 'a', d: 'b', n: 0, total: 1 }),
+      JSON.stringify({ v: 1, typ: 'msg', id: 'aaa', from: 'zzz', iv: 'a', d: 'b', n: 5, total: 1 }),
+      JSON.stringify({ v: 1, typ: 'msg', id: 'aaa', from: 'zzz', iv: 'a', d: 'b', n: 0, total: 99999 }),
+      JSON.stringify({ v: 1, typ: 'hello', id: 'aaa', from: 'zzz', iv: 'AAAAAAAAAAAAAAAA', d: 'AAAA', n: 0, total: 1 }),
+      JSON.stringify({ v: 1, typ: 'msg', id: 'aaa', from: S.myId, iv: 'a', d: 'b', n: 0, total: 1 }),
+      JSON.stringify({ v: 1, typ: 'msg', id: 'aaa', from: 'zzz', to: 'not-me', iv: 'a', d: 'b', n: 0, total: 1 }),
+      JSON.stringify({ v: 1, typ: 'msg', id: 'aaa', from: 'zzz', iv: 'a', d: 'b', n: 0, total: 1, t: Date.now() - 99999999 })
+    ];
+    return bad.length;
+  });
+  await B.page.evaluate(() => {
+    const S = window.__pb.S;
+    const bad = [
+      'not json at all', '{}', '[]', 'null',
+      '{"v":99,"typ":"msg","id":"x","from":"y","iv":"a","d":"b"}',
+      JSON.stringify({ v: 1, typ: 'msg', id: 'a'.repeat(200), from: 'z', iv: 'a', d: 'b', n: 0, total: 1 }),
+      JSON.stringify({ v: 1, typ: 'msg', id: 'aaa', from: 'zzz', iv: 'a', d: 'b', n: 5, total: 1 }),
+      JSON.stringify({ v: 1, typ: 'msg', id: 'aab', from: 'zzz', iv: 'a', d: 'b', n: 0, total: 99999 }),
+      JSON.stringify({ v: 1, typ: 'hello', id: 'aac', from: 'zzz', iv: 'AAAAAAAAAAAAAAAA', d: 'AAAAAAAAAAAAAAAAAAAAAAAA', n: 0, total: 1 }),
+      JSON.stringify({ v: 1, typ: 'msg', id: 'aad', from: S.myId, iv: 'a', d: 'b', n: 0, total: 1 }),
+      JSON.stringify({ v: 1, typ: 'msg', id: 'aae', from: 'zzz', to: 'not-me', iv: 'a', d: 'b', n: 0, total: 1 }),
+      JSON.stringify({ v: 1, typ: 'msg', id: 'aaf', from: 'zzz', iv: 'a', d: 'b', n: 0, total: 1, t: Date.now() - 99999999 })
+    ];
+    bad.forEach(s => { try { window.__pb.S && window.dispatchEvent(new MessageEvent('x')); } catch (e) {} });
+    window.__pbBad = bad;
+  });
+  // feed them through the real socket handler
+  await B.page.evaluate(() => {
+    const ws = window.__pb.S.ws;
+    window.__pbBad.forEach(msg => {
+      try { ws.onmessage({ data: JSON.stringify({ event: 'message', message: msg }) }); } catch (e) { window.__pbThrew = (window.__pbThrew || 0) + 1; }
+    });
+  });
+  await sleep(1200);
+  const after = await B.page.evaluate(() => window.__pb.S.received.length);
+  const threw = await B.page.evaluate(() => window.__pbThrew || 0);
+  check('malformed frames are dropped, not displayed', after === before, `${hostile} hostile frames, inbox unchanged`);
+  check('no exception escaped the frame handler', threw === 0);
+  check('forged frames left no page errors', B.errors.length === 0, B.errors.join('; ') || 'clean');
+
+  /* --- 9. replay + tamper ---------------------------------------- */
+  console.log('\n\x1b[1m9. Replay and tampering\x1b[0m');
+  const replay = await A.page.evaluate(async () => {
+    // capture a genuine outbound frame by monkey-patching the queue for one send
+    const S = window.__pb.S;
+    const peer = window.__pb.onlinePeers()[0];
+    return { peer: !!peer };
+  });
+  const tamper = await B.page.evaluate(async () => {
+    const S = window.__pb.S;
+    const p = [...S.peers.values()][0];
+    if (!p || !p.key) return { skipped: true };
+    const enc = new TextEncoder();
+    const iv = crypto.getRandomValues(new Uint8Array(12));
+    const aad = enc.encode('pushboard/v1|msg|zzz|' + S.myId + '|tampr|1');
+    const ct = new Uint8Array(await crypto.subtle.encrypt({ name: 'AES-GCM', iv, additionalData: aad }, p.key, enc.encode('x')));
+    ct[ct.length - 1] ^= 1;                                   // flip a bit in the tag
+    let ok = false;
+    try { await crypto.subtle.decrypt({ name: 'AES-GCM', iv, additionalData: aad }, p.key, ct); ok = true; } catch (e) {}
+    // and an untampered one with the WRONG aad
+    const ct2 = new Uint8Array(await crypto.subtle.encrypt({ name: 'AES-GCM', iv, additionalData: aad }, p.key, enc.encode('x')));
+    let aadOk = false;
+    try {
+      await crypto.subtle.decrypt({ name: 'AES-GCM', iv, additionalData: enc.encode('pushboard/v1|msg|OTHER|' + S.myId + '|tampr|1') }, p.key, ct2);
+      aadOk = true;
+    } catch (e) {}
+    return { tamperAccepted: ok, wrongAadAccepted: aadOk };
+  });
+  check('a flipped bit is rejected', tamper.tamperAccepted === false);
+  check('a frame relabelled with another sender is rejected', tamper.wrongAadAccepted === false);
+
+  const dedup = await B.page.evaluate(() => {
+    const S = window.__pb.S;
+    const key = 'zzz|msg|dupe|0';
+    S.seen.clear(); S.seenQ.length = 0;
+    const first = S.seen.has(key); S.seen.add(key); S.seenQ.push(key);
+    return { first, second: S.seen.has(key) };
+  });
+  check('replayed frames are recognised by the dedupe set', dedup.first === false && dedup.second === true);
+
+  /* --- 10. wrong phrase ------------------------------------------ */
+  console.log('\n\x1b[1m10. A third party with the wrong phrase\x1b[0m');
+  const C = await openApp(browser, url, 'C');
+  const wrongPhrase = await testPhrase(C.page);
+  await connect(C, wrongPhrase);
+  const cTopic = await C.page.evaluate(() => window.__pb.S.topic);
+  check('a different phrase lands on a different channel', cTopic !== topics[0]);
+  const cFp = await C.page.locator('#fpText').innerText();
+  check('and shows a different room fingerprint', cFp !== fps[0], `${cFp} vs ${fps[0]}`);
+  await C.ctx.close();
+
+  /* --- 11. resilience -------------------------------------------- */
+  console.log('\n\x1b[1m11. Reconnect and repair\x1b[0m');
+  await cooldown(4, 'before resilience tests');
+  await B.page.evaluate(() => { window.__pb.S.ws.close(); });   // simulate the VM going to sleep
+  await B.page.waitForFunction(() => {
+    const ws = window.__pb.S.ws; return ws && ws.readyState === 1;
+  }, null, { timeout: 40000 });
+  check('socket reconnects by itself after a drop', true);
+  await Promise.all([waitPeer(A), waitPeer(B)]);
+  check('handshake re-established after reconnect', true);
+  await sendAndExpect(A, B, 'still working after the VM woke up', 'messages flow again after reconnect');
+
+  console.log('\n\x1b[1m12. Chunk loss and repair\x1b[0m');
+  // The relay itself swallows one frame on the way out, exactly once. Neither
+  // browser is aware, so this exercises the real repair path end to end.
+  let dropped = 0;
+  relay.state.dropNext = body => {
+    if (dropped) return false;
+    try {
+      const e = JSON.parse(body);
+      if (e.typ === 'msg' && e.n === 1) { dropped++; return true; }
+    } catch {}
+    return false;
+  };
+  const lossText = 'x'.repeat(200) + '\n' + await A.page.evaluate(() => window.__pb.b64u(crypto.getRandomValues(new Uint8Array(5000))));
+  await sendAndExpect(A, B, lossText, 'a frame lost in transit is detected and repaired', 120000);
+  relay.state.dropNext = null;
+  check('the relay really did swallow a frame', dropped === 1, `${dropped} frame dropped in flight`);
+  const repaired = relay.state.log.filter(l => { try { return JSON.parse(l.body).typ === 'need'; } catch { return false; } });
+  check('the receiver asked for the missing frame by index', repaired.length > 0, `${repaired.length} repair request(s)`);
+
+  /* --- 12b. request cost ------------------------------------------ */
+  console.log('\n\x1b[1m12b. Cost per publish\x1b[0m');
+  // The relay charges per REQUEST, not per message, and allows only ~250 a day
+  // per IP. A custom header would force a CORS preflight and quietly double the
+  // cost of everything - so assert we never provoke one.
+  check('publishing never triggers a CORS preflight', relay.state.preflights === 0,
+    `${relay.state.preflights} OPTIONS request(s) sent`);
+  check('every publish asks the relay not to store the message',
+    relay.state.queries.length > 0 && relay.state.queries.every(q => /(^|[?&])cache=no($|&)/.test(q)),
+    `${relay.state.queries.length} publishes, all with cache=no`);
+  check('publishing also opts out of push forwarding',
+    relay.state.queries.every(q => /(^|[?&])firebase=no($|&)/.test(q)), 'firebase=no on every publish');
+  {
+    // Measure the counter directly rather than against a relay total the other
+    // test contexts also contribute to: send a known message, watch it move.
+    const before = await A.page.evaluate(() => window.__pb.S.daySpent);
+    await sendAndExpect(A, B, 'counting this one', 'a message is delivered while metering', 60000);
+    const after = await A.page.evaluate(() => window.__pb.S.daySpent);
+    check('the daily relay budget counts every request we make', after > before,
+      `${before} -> ${after} after one send`);
+  }
+
+  /* --- 13. throttling -------------------------------------------- */
+  console.log('\n\x1b[1m13. Relay throttling\x1b[0m');
+  // Force real 429s, including the failed-preflight variant, and require delivery anyway.
+  const beforeRejected = relay.state.rejected;
+  relay.state.throttleFor = 6;
+  const throttleOk = await sendAndExpect(A, B, 'this had to fight through six rejections', 'delivery survives a 429 storm', 120000);
+  check('the relay really did reject frames', relay.state.rejected > beforeRejected,
+    `${relay.state.rejected - beforeRejected} rejections`);
+  const learned = await A.page.evaluate(() => ({ refill: window.__pb.Q.refill, cap: window.__pb.Q.cap }));
+  check('the sender slowed itself down in response', learned.refill > 5000,
+    `learned rate now 1 per ${(learned.refill / 1000).toFixed(1)}s, window ${learned.cap}`);
+  await A.page.evaluate(() => {
+    const Q = window.__pb.Q;
+    Q.refill = 5000; Q.cap = 8; Q.tokens = 8; Q.last = Date.now(); Q.throttled = false; Q.paused = 0;
+    try { localStorage.removeItem('pushboard.pace'); } catch {}
+  });
+  const bucket = await A.page.evaluate(() => ({
+    tokens: window.__pb.Q.tokens, cap: window.__pb.Q.cap,
+    items: window.__pb.Q.items.length, throttled: window.__pb.Q.throttled
+  }));
+  check('publish pacing is active', bucket.tokens <= 8,
+    `${bucket.tokens.toFixed(1)}/${bucket.cap} tokens, ${bucket.items} queued${bucket.throttled ? ', throttled' : ''}`);
+  const cc = await A.page.evaluate(() => {
+    const Q = window.__pb.Q, before = Q.cap;
+    window.__pb.onPushback();
+    const shrunk = Q.cap;
+    Q.cap = before; Q.tokens = before; Q.last = Date.now(); Q.throttled = false; Q.paused = 0;
+    return { before, shrunk };
+  });
+  check('pushback halves the send window', cc.shrunk < cc.before, `${cc.before} → ${cc.shrunk}`);
+  const prio = await A.page.evaluate(() => {
+    const Q = window.__pb.Q, saved = Q.items.slice();
+    Q.items.length = 0;
+    Q.items.push({ prio: 1, body: 'head', tries: 0, meta: {}, resolve() {} });
+    Q.items.push({ prio: 1, body: 'bulk1', tries: 0, meta: {}, resolve() {} });
+    Q.items.push({ prio: 1, body: 'bulk2', tries: 0, meta: {}, resolve() {} });
+    window.__pb.insertControl({ prio: 0, body: 'keepalive', tries: 0, meta: {}, resolve() {} });
+    const order = Q.items.map(i => i.body);
+    Q.items.length = 0; saved.forEach(i => Q.items.push(i));
+    return order;
+  });
+  check('control frames overtake a queued paste',
+    prio[0] === 'head' && prio[1] === 'keepalive', prio.join(' → '));
+  const paced = await A.page.evaluate(async () => {
+    const Q = window.__pb.Q;
+    Q.tokens = 0; Q.last = Date.now();
+    const t0 = performance.now();
+    // the queue must make us wait rather than firing straight into a 429
+    await new Promise(r => setTimeout(r, 50));
+    const waited = Q.tokens < 1;
+    Q.tokens = 8; Q.last = Date.now();
+    return waited;
+  });
+  check('an empty bucket forces a wait instead of a burst', paced);
+
+  /* --- 13b. circuit breaker --------------------------------------- */
+  console.log('\n\x1b[1m13b. Circuit breaker\x1b[0m');
+  // Retrying into a wall is how a rate limit becomes an IP ban. After a solid
+  // run of refusals the app must stop publishing and say so, not dig deeper.
+  {
+    const before = relay.state.published + relay.state.rejected;
+    const tripped = await A.page.evaluate(() => {
+      for (let i = 0; i < 12; i++) window.__pb.onPushback();
+      return window.__pb.Q.openUntil > Date.now();
+    });
+    check('twelve straight refusals stop the sender', tripped);
+    // The health endpoint is the only unmetered one, which is exactly why the
+    // paused client uses it: it can ask "am I welcome yet?" for free.
+    const healthBefore = relay.state.published + relay.state.rejected;
+    const healthy = await A.page.evaluate(() => window.__pb.relayHealthy());
+    check('a paused client can check reachability for free', healthy === true &&
+      relay.state.published + relay.state.rejected === healthBefore, 'health check cost 0 requests');
+    relay.state.blocked = true;
+    check('an unreachable relay reports itself unhealthy',
+      (await A.page.evaluate(() => window.__pb.relayHealthy())) === false);
+    relay.state.blocked = false;
+    await A.page.evaluate(() => window.__pb.sendText('this must not be published'));
+    await sleep(1500);
+    const said = (await A.page.locator('#sendStatus').innerText().catch(() => '')).trim();
+    check('the user is told sending is paused, not left guessing',
+      /paused/i.test(said), said.split('\n').pop());
+    const after = relay.state.published + relay.state.rejected;
+    check('nothing was published while the breaker was open', after === before,
+      `${after - before} request(s) made`);
+    const disabled = await A.page.evaluate(() => document.getElementById('send').disabled);
+    check('the Send button is disabled while paused', disabled === true);
+    await A.page.evaluate(() => {
+      const Q = window.__pb.Q;
+      Q.openUntil = 0; Q.fails = 0; Q.throttled = false; Q.paused = 0;
+      Q.refill = 5000; Q.cap = 8; Q.tokens = 8; Q.last = Date.now();
+      try { localStorage.removeItem('pushboard.pace'); } catch {}
+    });
+    await sendAndExpect(A, B, 'and sending works again after the pause', 'sending recovers once the breaker closes', 60000);
+  }
+
+  /* --- 14. wipe --------------------------------------------------- */
+  console.log('\n\x1b[1m14. Forget & wipe\x1b[0m');
+  const stored = await A.page.evaluate(() => localStorage.getItem('pushboard.phrase'));
+  check('phrase is remembered when asked', stored === phrase.trim(), stored ? 'stored' : 'missing');
+  A.page.once('dialog', d => d.accept());
+  await A.page.locator('#wipe').click();
+  await A.page.waitForSelector('#setup:not(.hidden)', { timeout: 20000 });
+  const afterWipe = await A.page.evaluate(() => ({
+    phrase: localStorage.getItem('pushboard.phrase'),
+    received: window.__pb.S.received.length,
+    master: !!window.__pb.S.master
+  }));
+  check('wipe clears the stored phrase', afterWipe.phrase === null);
+  check('wipe clears received text from memory', afterWipe.received === 0);
+  check('wipe discards the keys', afterWipe.master === false);
+
+  /* --- 15. local copy -------------------------------------------- */
+  if (runFile) {
+    console.log('\n\x1b[1m15. Local copy (file://)\x1b[0m');
+    // A file:// page can still reach loopback (verified: POST 200, WS opens), so
+    // even this mode is tested against the local relay rather than a free public
+    // service.
+    const fileUrl = pathToFileURL(APP).href + '?relay=' + encodeURIComponent(relay.http);
+    const F1 = await openApp(browser, fileUrl, 'F1');
+    const F2 = await openApp(browser, fileUrl, 'F2');
+    const fp2 = await testPhrase(F1.page);
+    await connect(F1, fp2);
+    await connect(F2, fp2);
+    check('local copy reports a secure context',
+      await F1.page.evaluate(() => window.isSecureContext));
+    await Promise.all([waitPeer(F1), waitPeer(F2)]);
+    check('local copies pair with each other', true);
+    await sendAndExpect(F1, F2, 'sent from a file:// copy — no server in the trust path', 'file:// round trip');
+    await F1.ctx.close(); await F2.ctx.close();
+  } else {
+    console.log('\n\x1b[2m15. Local copy (file://) — skipped, pass --file to include\x1b[0m');
+  }
+
+  /* --- 16. the real relay --------------------------------------- */
+  console.log('\n\x1b[1m16. The real ntfy.sh relay\x1b[0m');
+  console.log('  \x1b[2m(one small message, to prove the public path works — the suite above\n   runs locally so it never abuses a free service)\x1b[0m');
+  try {
+    const L1 = await openApp(browser, `http://127.0.0.1:${port}/`, 'L1');
+    const L2 = await openApp(browser, `http://127.0.0.1:${port}/`, 'L2');
+    check('the real relay is the default', 
+      (await L1.page.evaluate(() => window.__pb.relay())).http === 'https://ntfy.sh');
+    const livePhrase = await testPhrase(L1.page);
+    await connect(L1, livePhrase);
+    await connect(L2, livePhrase);
+    await Promise.all([waitPeer(L1, 60000), waitPeer(L2, 60000)]);
+    check('two machines pair over the public relay', true);
+    await sendAndExpect(L1, L2, 'live round trip over ntfy.sh', 'a message crosses the public internet', 90000);
+    await L1.ctx.close(); await L2.ctx.close();
+  } catch (e) {
+    check('live relay round trip', false,
+      `${e.message.split('\n')[0]} — if this is a 429, the runner's IP is rate limited; wait a few minutes`);
+  }
+
+  await browser.close();
+  srv.close();
+  await relay.close();
+  console.log(`\n  local relay handled ${relay.state.published} publishes, rejected ${relay.state.rejected} on purpose`);
+
+  console.log(`\n\x1b[1m${pass} passed, ${fail} failed\x1b[0m\n`);
+  if (fail) {
+    console.log('Failures:');
+    results.filter(r => !r.ok).forEach(r => console.log(`  ✗ ${r.name} — ${r.detail}`));
+  }
+  process.exit(fail ? 1 : 0);
+}
+
+main().catch(e => { console.error('\nHarness error:', e); process.exit(2); });

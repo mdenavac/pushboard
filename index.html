@@ -1,0 +1,1370 @@
+<!doctype html>
+<html lang="en">
+<head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width,initial-scale=1">
+<meta http-equiv="Content-Security-Policy" content="default-src 'none'; script-src 'unsafe-inline'; style-src 'unsafe-inline'; connect-src 'self' https://ntfy.sh wss://ntfy.sh http://127.0.0.1:* ws://127.0.0.1:* http://localhost:* ws://localhost:*; img-src data:; base-uri 'none'; form-action 'none'">
+<meta name="referrer" content="no-referrer">
+<meta name="robots" content="noindex,nofollow">
+<title>Pushboard</title>
+<link rel="icon" href="data:image/svg+xml,%3Csvg xmlns='http://www.w3.org/2000/svg' viewBox='0 0 16 16'%3E%3Crect width='16' height='16' rx='4' fill='%230b7'/%3E%3Cpath d='M4 8h8M8 4v8' stroke='%23fff' stroke-width='2' stroke-linecap='round'/%3E%3C/svg%3E">
+<style>
+:root{
+  --bg:#0f1115; --panel:#171a21; --panel2:#1e222b; --line:#2a2f3a;
+  --fg:#e6e9ef; --dim:#98a2b3; --accent:#00b37e; --warn:#e0a91b; --err:#e5484d; --focus:#4c8dff;
+}
+*{box-sizing:border-box}
+html,body{margin:0;padding:0}
+body{
+  background:var(--bg); color:var(--fg); min-height:100vh;
+  font:14px/1.5 ui-sans-serif,system-ui,-apple-system,"Segoe UI",Roboto,Helvetica,Arial,sans-serif;
+  -webkit-font-smoothing:antialiased;
+}
+main{max-width:820px;margin:0 auto;padding:20px 16px 56px}
+h1{font-size:19px;margin:0;letter-spacing:.2px}
+h2{font-size:13px;margin:0 0 10px;color:var(--dim);text-transform:uppercase;letter-spacing:.08em;font-weight:600}
+p{margin:0 0 10px}
+code,kbd,.mono{font-family:ui-monospace,SFMono-Regular,Menlo,Consolas,monospace}
+header{display:flex;align-items:center;gap:10px;margin-bottom:18px;flex-wrap:wrap}
+.logo{width:22px;height:22px;border-radius:6px;background:var(--accent);flex:none;position:relative}
+.logo::before,.logo::after{content:"";position:absolute;background:#04120d;border-radius:2px}
+.logo::before{left:5px;right:5px;top:10px;height:2px}
+.logo::after{top:5px;bottom:5px;left:10px;width:2px}
+.grow{flex:1 1 auto}
+.panel{background:var(--panel);border:1px solid var(--line);border-radius:12px;padding:16px;margin-bottom:14px}
+label{display:block;font-size:13px;color:var(--dim);margin-bottom:6px}
+textarea,input[type=text]{
+  width:100%;background:var(--panel2);color:var(--fg);border:1px solid var(--line);
+  border-radius:8px;padding:10px 12px;font:inherit;resize:vertical;
+}
+textarea:focus,input[type=text]:focus{outline:2px solid var(--focus);outline-offset:-1px;border-color:transparent}
+#phrase{font-family:ui-monospace,SFMono-Regular,Menlo,Consolas,monospace;font-size:15px;letter-spacing:.4px}
+#compose{min-height:130px;font-family:ui-monospace,SFMono-Regular,Menlo,Consolas,monospace;font-size:13px}
+button{
+  background:var(--panel2);color:var(--fg);border:1px solid var(--line);border-radius:8px;
+  padding:8px 14px;font:inherit;cursor:pointer;
+}
+button:hover:not(:disabled){border-color:#3c4351;background:#252a34}
+button:focus-visible{outline:2px solid var(--focus);outline-offset:1px}
+button:disabled{opacity:.45;cursor:not-allowed}
+button.primary{background:var(--accent);border-color:var(--accent);color:#04120d;font-weight:600}
+button.primary:hover:not(:disabled){background:#00c98d;border-color:#00c98d}
+button.danger{color:var(--err);border-color:#4a2326}
+button.danger:hover:not(:disabled){background:#2a1618;border-color:var(--err)}
+.row{display:flex;gap:8px;align-items:center;flex-wrap:wrap}
+.spread{justify-content:space-between}
+.small{font-size:12px;color:var(--dim)}
+.badge{
+  display:inline-flex;align-items:center;gap:6px;font-size:11px;padding:3px 8px;
+  border:1px solid var(--line);border-radius:999px;color:var(--dim);white-space:nowrap;
+}
+.dot{width:7px;height:7px;border-radius:50%;background:#555c6b;flex:none}
+.dot.on{background:var(--accent);box-shadow:0 0 0 3px rgba(0,179,126,.16)}
+.dot.warn{background:var(--warn)}
+.dot.err{background:var(--err)}
+.statusbar{display:flex;gap:8px;flex-wrap:wrap;align-items:center;margin-bottom:14px}
+.msg{background:var(--panel2);border:1px solid var(--line);border-radius:10px;padding:12px;margin-bottom:10px}
+.msg pre{
+  margin:0 0 10px;white-space:pre-wrap;word-break:break-word;max-height:280px;overflow:auto;
+  font-family:ui-monospace,SFMono-Regular,Menlo,Consolas,monospace;font-size:12.5px;color:var(--fg);
+}
+.msg .meta{display:flex;gap:8px;align-items:center;flex-wrap:wrap}
+.note{border-left:2px solid var(--line);padding:2px 0 2px 10px;color:var(--dim);font-size:12.5px;margin:10px 0}
+.note.warn{border-color:var(--warn);color:#e8cd8a}
+.note.err{border-color:var(--err);color:#f0a5a7}
+.note.ok{border-color:var(--accent);color:#8fe0c4}
+.hidden{display:none !important}
+.wordgrid{
+  display:flex;flex-wrap:wrap;gap:6px;background:var(--panel2);border:1px solid var(--line);
+  border-radius:8px;padding:10px;margin-bottom:10px
+}
+.word{font-family:ui-monospace,SFMono-Regular,Menlo,Consolas,monospace;font-size:15px;background:#0f1218;border:1px solid var(--line);border-radius:6px;padding:4px 9px}
+progress{width:100%;height:5px;-webkit-appearance:none;appearance:none;border:0;background:var(--panel2);border-radius:3px;overflow:hidden}
+progress::-webkit-progress-bar{background:var(--panel2)}
+progress::-webkit-progress-value{background:var(--accent)}
+table{border-collapse:collapse;width:100%;font-size:12.5px}
+td{padding:3px 8px 3px 0;vertical-align:top;border-bottom:1px solid #20242d}
+td:first-child{color:var(--dim);white-space:nowrap;width:40%}
+summary{cursor:pointer;color:var(--dim);font-size:12.5px;user-select:none}
+summary:focus-visible{outline:2px solid var(--focus);outline-offset:2px}
+a{color:var(--accent)}
+.sr{position:absolute;width:1px;height:1px;overflow:hidden;clip:rect(0 0 0 0);white-space:nowrap}
+</style>
+</head>
+<body>
+<noscript>
+  <main><div class="panel"><h1>Pushboard</h1>
+  <p>This page is a single self-contained application and needs JavaScript. Nothing is sent anywhere until you enter a phrase.</p>
+  </div></main>
+</noscript>
+
+<main>
+  <header>
+    <span class="logo" aria-hidden="true"></span>
+    <h1>Pushboard</h1>
+    <span class="grow"></span>
+    <span class="badge" id="modeBadge" title="Where this page was loaded from"><span class="dot" id="modeDot"></span><span id="modeText">…</span></span>
+  </header>
+
+  <!-- ============ SETUP ============ -->
+  <section id="setup" class="panel">
+    <h2>Pair the two machines</h2>
+    <p class="small">Both machines must use the <strong>same phrase</strong>. It never leaves this page &mdash;
+    it is stretched into an encryption key and a private channel name. Anything you send is encrypted here
+    and decrypted there; the relay only ever sees noise.</p>
+
+    <div id="genBox">
+      <label>Generated phrase</label>
+      <div class="wordgrid" id="wordGrid" aria-live="polite"></div>
+      <div class="row" style="margin-bottom:12px">
+        <button type="button" id="regen">↻ New phrase</button>
+        <button type="button" id="lenToggle" title="8 words gives a wider margin against a future attacker">Use 8 words</button>
+        <button type="button" id="copyPhrase">Copy phrase</button>
+        <span class="small" id="entropy"></span>
+      </div>
+      <p class="small">Type this phrase into Pushboard on your other machine. Reading it aloud or typing it by
+      hand is fine &mdash; that is the point of words.</p>
+    </div>
+
+    <details id="manualBox" style="margin-bottom:14px">
+      <summary>I already have a phrase</summary>
+      <div style="margin-top:10px">
+        <label for="phrase">Phrase</label>
+        <input type="text" id="phrase" spellcheck="false" autocomplete="off" autocapitalize="off"
+               autocorrect="off" placeholder="six or more words separated by spaces">
+      </div>
+    </details>
+
+    <div class="row spread">
+      <label class="row" style="margin:0;cursor:pointer">
+        <input type="checkbox" id="remember" checked>
+        <span>Remember on this device</span>
+      </label>
+      <button type="button" class="primary" id="connect">Connect</button>
+    </div>
+    <div id="setupNote"></div>
+  </section>
+
+  <!-- ============ APP ============ -->
+  <section id="app" class="hidden">
+    <div class="statusbar">
+      <span class="badge"><span class="dot" id="connDot"></span><span id="connText">connecting…</span></span>
+      <span class="badge"><span class="dot" id="peerDot"></span><span id="peerText">no peer yet</span></span>
+      <span class="badge" title="Both machines must show the same three words">room <span class="mono" id="fpText">…</span></span>
+      <span class="grow"></span>
+      <button type="button" id="wipe" class="danger">Forget &amp; wipe</button>
+    </div>
+
+    <div id="appNote"></div>
+
+    <div class="panel">
+      <h2>Send</h2>
+      <textarea id="compose" spellcheck="false" autocomplete="off"
+        placeholder="Paste or type here, then press Send (⌘/Ctrl + Enter)"></textarea>
+      <div class="row spread" style="margin-top:10px">
+        <span class="small" id="composeInfo"></span>
+        <button type="button" class="primary" id="send" disabled>Send</button>
+      </div>
+      <div id="sendStatus"></div>
+    </div>
+
+    <div class="panel">
+      <div class="row spread" style="margin-bottom:10px">
+        <h2 style="margin:0">Received</h2>
+        <button type="button" id="clearIn" class="hidden">Clear</button>
+      </div>
+      <div id="inbox"><p class="small" id="inboxEmpty">Nothing yet. Received text is held in memory only &mdash;
+        it disappears when you close or reload this tab.</p></div>
+    </div>
+
+    <details class="panel" id="diagPanel">
+      <summary>Diagnostics &amp; verification</summary>
+      <div style="margin-top:12px">
+        <div class="row" style="margin-bottom:12px">
+          <button type="button" id="runDiag">Run self-test</button>
+          <span class="small" id="diagStatus"></span>
+        </div>
+        <table id="diagTable"></table>
+      </div>
+    </details>
+  </section>
+
+  <p class="small" style="text-align:center;margin-top:22px">
+    End-to-end encrypted · nothing stored on any server · <span id="srcHash" class="mono"></span>
+  </p>
+</main>
+
+<script>
+"use strict";
+(function () {
+/* ------------------------------------------------------------------ *
+ * Pushboard - one file, no dependencies.
+ *
+ * Text is compressed, padded and encrypted with AES-256-GCM in this
+ * page, chopped into frames, POSTed to a public relay, and pushed to
+ * the other machine over a WebSocket. The relay is told to store
+ * nothing and could not read it if it did.
+ * ------------------------------------------------------------------ */
+
+/* ---------------------------- config ------------------------------ */
+var RELAY_HTTP = "https://ntfy.sh";
+var RELAY_WS   = "wss://ntfy.sh";
+var PROTO      = 1;
+
+// A relay override, accepted only when it points at this machine's loopback
+// address. That is what makes the file testable against a local relay, and it
+// is safe by construction: a crafted link cannot aim your text at anywhere an
+// attacker could read, and the Content-Security-Policy still blocks every
+// destination except ntfy.sh and loopback.
+(function () {
+  try {
+    var q = new URLSearchParams(location.search).get("relay");
+    if (!q) return;
+    var u = new URL(q);
+    if (u.hostname !== "127.0.0.1" && u.hostname !== "localhost") return;
+    if (u.protocol !== "http:" && u.protocol !== "https:") return;
+    RELAY_HTTP = u.origin;
+    RELAY_WS = (u.protocol === "https:" ? "wss://" : "ws://") + u.host;
+  } catch (e) {}
+})();
+
+var PBKDF2_ITERS = 600000;
+var CHUNK_CHARS  = 3800;    // relay silently converts >4096-byte bodies into stored files
+var PAD_BLOCK    = 256;     // blur the true length without inflating the frame count
+var MAX_INPUT    = 200000;
+var MAX_CHUNKS   = 400;
+var MAX_BUFFER   = 8 * 1024 * 1024;
+
+// Presence is deliberately lazy. Every keepalive is a publish, and publishes are
+// the scarce resource; an eager heartbeat would spend the whole budget saying
+// nothing. Instead: greet on connect, greet on demand when you focus the box or
+// press Send, and otherwise tick over slowly.
+/*
+ * ntfy.sh allows 250 messages per day per IP. A periodic keepalive is therefore
+ * not affordable: even one every two minutes is 720/day, three times the whole
+ * budget, spent on saying nothing. Presence is a probe instead - we greet on
+ * connect, reply when greeted, and re-check only when you focus the box you are
+ * about to type in. A day of ordinary use costs a few dozen messages.
+ */
+var PEER_STALE_MS  = 900000;
+var HELLO_ON_FOCUS = 60000;  // only re-greet if the peer has gone quiet this long
+var DAY_LIMIT      = 250;    // ntfy.sh's documented per-IP daily message limit
+var DAY_WARN       = 200;
+var ACK_WAIT_MS   = 15000;
+var NEED_IDLE_MS  = 12000;  // lazy: while we are throttled the sender is still coming
+var MAX_NEEDS     = 3;
+var CLOCK_SLOP_MS = 300000; // VDI clocks drift; the real replay defence is ephemeral keys + dedupe
+
+// Publish pacing. Measured: the relay allows a burst, then replenishes slowly.
+// No Retry-After is sent, and when throttled its preflight fails CORS so the
+// browser reports a network error rather than a status - both are treated the
+// same. The exact ceiling depends on who else shares this machine's public IP,
+// so the rate is *learned* rather than assumed: multiplicative slow-down on
+// pushback, gentle speed-up while things are flowing.
+/*
+ * These are not guesses. ntfy.sh documents a 60-request burst bucket refilling
+ * at one request per 5 seconds, so REFILL_MIN matches the relay's own replenish
+ * rate exactly - going faster cannot succeed, it can only earn 429s - and the
+ * burst window stays far below 60 so we never drain the relay's bucket.
+ */
+var BUCKET_CAP     = 8;
+var REFILL_START   = 5000;
+var REFILL_MIN     = 5000;
+var REFILL_MAX     = 20000;
+var BACKOFF_BASE   = 4000;
+var BACKOFF_MAX    = 30000;
+var PUBLISH_TRIES  = 8;
+var CAP_RECOVER_MS = 20000;
+/*
+ * What actually earns an IP ban is the RATE of refused requests, not their
+ * number. Eight tries spread over ~3 minutes of escalating backoff is gentle;
+ * the same eight in two seconds is abuse. Twelve consecutive refusals means
+ * roughly two minutes of solid rejection - a wall, not a bump - so we stop.
+ * Worst case before the breaker opens: ~12 requests, then five minutes of
+ * silence. Well under any sane limit.
+ */
+/*
+ * ntfy.sh fronts its rate limiter with fail2ban: roughly 100 weighted strikes
+ * inside a 10-minute window earns a kernel-level IP ban - 1 hour the first
+ * time, up to 4 hours for repeats - which looks like TCP silence, not HTTP 429.
+ * Twelve refusals followed by five minutes of quiet is at most ~24 strikes per
+ * 10 minutes even in the worst case, comfortably under the threshold. That is
+ * the number this breaker exists to stay below.
+ */
+var BREAKER_TRIP   = 12;
+var BREAKER_MS     = 300000;
+var HEALTH_MS      = 30000;
+
+var WORDS = "acid acorn acre acts afar affix aged agent agile aging agony ahead aide aids aim ajar alarm alias alibi alien alike alive aloe aloft aloha alone amend amino ample amuse angel anger angle ankle apple april apron aqua area arena argue arise armed armor army aroma array arson art ashen ashes atlas atom attic audio avert avoid awake award awoke axis bacon badge bagel baggy baked baker balmy banjo barge barn bash basil bask batch bath baton bats blade blank blast blaze bleak blend bless blimp blink bloat blob blog blot blunt blurt blush boast boat body boil bok bolt boned boney bonus bony book booth boots boss botch both boxer breed bribe brick bride brim bring brink brisk broad broil broke brook broom brush buck bud buggy bulge bulk bully bunch bunny bunt bush bust busy buzz cable cache cadet cage cake calm cameo canal candy cane canon cape card cargo carol carry carve case cash cause cedar chain chair chant chaos charm chase cheek cheer chef chess chest chew chief chili chill chip chomp chop chow chuck chump chunk churn chute cider cinch city civic civil clad claim clamp clap clash clasp class claw clay clean clear cleat cleft clerk click cling clink clip cloak clock clone cloth cloud clump coach coast coat cod coil coke cola cold colt coma come comic comma cone cope copy coral cork cost cot couch cough cover cozy craft cramp crane crank crate crave crawl crazy creme crepe crept crib cried crisp crook crop cross crowd crown crumb crush crust cub cult cupid cure curl curry curse curve curvy cushy cut cycle dab dad daily dairy daisy dance dandy darn dart dash data date dawn deaf deal dean debit debt debug decaf decal decay deck decor decoy deed delay denim dense dent depth derby desk dial diary dice dig dill dime dimly diner dingy disco dish disk ditch ditzy dizzy dock dodge doing doll dome donor donut dose dot dove down dowry doze drab drama drank draw dress dried drift drill drive drone droop drove drown drum dry duck duct dude dug duke duo dusk dust duty dwarf dwell eagle early earth easel east eaten eats ebay ebony ebook echo edge eel eject elbow elder elf elk elm elope elude elves email emit empty emu enter entry envoy equal erase error erupt essay etch evade even evict evil evoke exact exit fable faced fact fade fall false fancy fang fax feast feed femur fence fend ferry fetal fetch fever fiber fifth fifty film filth final finch fit five flag flaky flame flap flask fled flick fling flint flip flirt float flock flop floss flyer foam foe fog foil folic folk food fool found fox foyer frail frame fray fresh fried frill frisk from front frost froth frown froze fruit gag gains gala game gap gas gave gear gecko geek gem genre gift gig gills given giver glad glass glide gloss glove glow glue goal going golf gong good gooey goofy gore gown grab grain grant grape graph grasp grass grave gravy gray green greet grew grid grief grill grip grit groom grope growl grub grunt guide gulf gulp gummy guru gush gut guy habit half halo halt happy harm hash hasty hatch hate haven hazel hazy heap heat heave hedge hefty help herbs hers hub hug hula hull human humid hump hung hunk hunt hurry hurt hush hut ice icing icon icy igloo image ion iron islam issue item ivory ivy jab jam jaws jazz jeep jelly jet jiffy job jog jolly jolt jot joy judge juice juicy july jumbo jump junky juror jury keep keg kept kick kilt king kite kitty kiwi knee knelt koala kung ladle lady lair lake lance land lapel large lash lasso last latch late lazy left legal lemon lend lens lent level lever lid life lift lilac lily limb limes line lint lion lip list lived liver lunar lunch lung lurch lure lurk lying lyric mace maker malt mama mango manor many map march mardi marry mash match mate math moan mocha moist mold mom moody mop morse most motor motto mount mouse mousy mouth move movie mower mud mug mulch mule mull mumbo mummy mural muse music musky mute nacho nag nail name nanny nap navy near neat neon nerd nest net next niece ninth nutty oak oasis oat ocean oil old olive omen onion only ooze opal open opera opt otter ouch ounce outer oval oven owl ozone pace pagan pager palm panda panic pants panty paper park party pasta patch path patio payer pecan penny pep perch perky perm pest petal petri petty photo plank plant plaza plead plot plow pluck plug plus poach pod poem poet pogo point poise poker polar polio polka polo pond pony poppy pork poser pouch pound pout power prank press print prior prism prize probe prong proof props prude prune pry pug pull pulp pulse puma punch punk pupil puppy purr purse push putt quack quake query quiet quill quilt quit quota quote rabid race rack radar radio raft rage raid rail rake rally ramp ranch range rank rant rash raven reach react ream rebel recap relax relay relic remix repay repel reply rerun reset rhyme rice rich ride rigid rigor rinse riot ripen rise risk ritzy rival river roast robe robin rock rogue roman romp rope rover royal ruby rug ruin rule runny rush rust rut sadly sage said saint salad salon salsa salt same sandy santa satin sauna saved savor sax say scale scam scan scare scarf scary scoff scold scoop scoot scope score scorn scout scowl scrap scrub scuba scuff sect sedan self send sepia serve set seven shack shade shady shaft shaky sham shape share sharp shed sheep sheet shelf shell shine shiny ship shirt shock shop shore shout shove shown showy shred shrug shun shush shut shy sift silk silly silo sip siren sixth size skate skew skid skier skies skip skirt skit sky slab slack slain slam slang slash slate slaw sled sleek sleep sleet slept slice slick slimy sling slip slit slob slot slug slum slurp slush small smash smell smile smirk smog snack snap snare snarl sneak sneer sniff snore snort snout snowy snub snuff speak speed spend spent spew spied spill spiny spoil spoke spoof spool spoon sport spot spout spray spree spur squad squat squid stack staff stage stain stall stamp stand stank stark start stash state stays steam steep stem step stew stick sting stir stock stole stomp stony stood stool stoop stop storm stout stove straw stray strut stuck stud stuff stump stung stunt suds sugar sulk surf sushi swab swan swarm sway swear sweat sweep swell swept swim swing swipe swirl swoop swore syrup tacky taco tag take tall talon tamer tank taper taps tarot tart task taste tasty taunt thank thaw theft theme thigh thing think thong thorn those throb thud thumb thump thus tiara tidal tidy tiger tile tilt tint tiny trace track trade train trait trap trash tray treat tree trek trend trial tribe trick trio trout truce truck trump trunk try tug tulip tummy turf tusk tutor tutu tux tweak tweet twice twine twins twirl twist uncle uncut undo unify union unit untie upon upper urban used user usher utter value vapor vegan venue verse vest veto vice video view viral virus visa visor vixen vocal voice void volt voter vowel wad wafer wager wages wagon wake walk wand wasp watch water wavy wheat whiff whole whoop wick widen widow width wife wifi wilt wimp wind wing wink wipe wired wiry wise wish wispy wok wolf womb wool woozy word work worry wound woven wrath wreck wrist xerox yahoo yam yard year yeast yelp yield yo-yo yodel yoga yoyo yummy zebra zero zesty zippy zone zoom".split(" ");
+
+/* ---------------------------- helpers ----------------------------- */
+var te = new TextEncoder(), td = new TextDecoder();
+var $ = function (id) { return document.getElementById(id); };
+
+function hex(u8) {
+  var s = "", i;
+  for (i = 0; i < u8.length; i++) s += (u8[i] < 16 ? "0" : "") + u8[i].toString(16);
+  return s;
+}
+function b64u(u8) {
+  var s = "", i, CH = 8192;
+  for (i = 0; i < u8.length; i += CH) s += String.fromCharCode.apply(null, u8.subarray(i, i + CH));
+  return btoa(s).replace(/\+/g, "-").replace(/\//g, "_").replace(/=+$/, "");
+}
+function unb64u(str) {
+  var s = String(str).replace(/-/g, "+").replace(/_/g, "/");
+  while (s.length % 4) s += "=";
+  var bin = atob(s), u8 = new Uint8Array(bin.length), i;
+  for (i = 0; i < bin.length; i++) u8[i] = bin.charCodeAt(i);
+  return u8;
+}
+function rand(n) { return crypto.getRandomValues(new Uint8Array(n)); }
+function randId(n) {
+  var A = "abcdefghijklmnopqrstuvwxyz0123456789", out = "", b = rand(n), i;
+  for (i = 0; i < n; i++) out += A[b[i] % 36];
+  return out;
+}
+function sleep(ms) { return new Promise(function (r) { setTimeout(r, ms); }); }
+function concat(a, b) {
+  var out = new Uint8Array(a.length + b.length);
+  out.set(a, 0); out.set(b, a.length); return out;
+}
+function cmpBytes(a, b) {
+  var n = Math.min(a.length, b.length), i;
+  for (i = 0; i < n; i++) { if (a[i] !== b[i]) return a[i] - b[i]; }
+  return a.length - b.length;
+}
+function bytesFmt(n) {
+  if (n < 1024) return n + " B";
+  if (n < 1024 * 1024) return (n / 1024).toFixed(n < 10240 ? 1 : 0) + " KB";
+  return (n / 1048576).toFixed(1) + " MB";
+}
+
+async function gzip(u8) {
+  var cs = new CompressionStream("gzip"), w = cs.writable.getWriter();
+  w.write(u8); w.close();
+  return new Uint8Array(await new Response(cs.readable).arrayBuffer());
+}
+async function gunzip(u8) {
+  var ds = new DecompressionStream("gzip"), w = ds.writable.getWriter();
+  w.write(u8); w.close();
+  return new Uint8Array(await new Response(ds.readable).arrayBuffer());
+}
+
+/* --------------------------- key schedule -------------------------- *
+ *  phrase --PBKDF2(600k)--> master
+ *  master --HKDF--> topic | handshake key | room fingerprint
+ *  per page load: ephemeral X25519 key pair, RAM only
+ *  session = HKDF( ECDH(mine,theirs) || master , salt = sorted pubkeys )
+ * ------------------------------------------------------------------ */
+function normalisePhrase(p) {
+  return String(p).normalize("NFKD").trim().toLowerCase().split(/\s+/).filter(Boolean).join(" ");
+}
+async function deriveMaster(phrase) {
+  var base = await crypto.subtle.importKey("raw", te.encode(normalisePhrase(phrase)), "PBKDF2", false, ["deriveBits"]);
+  var bits = await crypto.subtle.deriveBits(
+    { name: "PBKDF2", salt: te.encode("pushboard/v1"), iterations: PBKDF2_ITERS, hash: "SHA-256" }, base, 256);
+  return new Uint8Array(bits);
+}
+async function hkdf(ikm, salt, info, len) {
+  var k = await crypto.subtle.importKey("raw", ikm, "HKDF", false, ["deriveBits"]);
+  var bits = await crypto.subtle.deriveBits(
+    { name: "HKDF", hash: "SHA-256", salt: salt, info: te.encode("pushboard/v1/" + info) }, k, len * 8);
+  return new Uint8Array(bits);
+}
+function aesKey(raw, uses) {
+  return crypto.subtle.importKey("raw", raw, { name: "AES-GCM" }, false, uses || ["encrypt", "decrypt"]);
+}
+function fingerprintWords(fp) {
+  var w = [], i;
+  for (i = 0; i < 3; i++) w.push(WORDS[((fp[i * 2] << 8) | fp[i * 2 + 1]) % WORDS.length]);
+  return w.join(" ");
+}
+
+/* ------------------------- phrase generation ----------------------- */
+function genPhrase(count) {
+  var N = WORDS.length, limit = Math.floor(65536 / N) * N, out = [], buf, i, v;
+  while (out.length < count) {
+    buf = crypto.getRandomValues(new Uint16Array(16));
+    for (i = 0; i < buf.length && out.length < count; i++) {
+      v = buf[i];
+      if (v < limit) out.push(WORDS[v % N]); // reject the tail, so every word is equally likely
+    }
+  }
+  return out;
+}
+
+/* ------------------------------ state ------------------------------ */
+var S = {
+  master: null, topic: null, hsKey: null, fp: "",
+  myId: randId(8), kp: null, alg: null, myPub: null, myPubB64: "",
+  peers: new Map(),            // id -> {pub, alg, key, lastSeen, skew}
+  lastHelloAt: 0,
+  ws: null, wsState: "idle", reconnectIn: 0, backoff: 1000, wantOpen: false,
+  seen: new Set(), seenQ: [],
+  inbound: new Map(),          // msgId -> {chunks, total, iv, from, timer, needs, bytes}
+  outbox: new Map(),           // msgId -> {frames, to, timer, attempt, status}
+  bufferedBytes: 0,
+  received: [],
+  phraseWords: 6, remember: true,
+  dayKey: "", daySpent: 0, probing: false,
+  diagWaiters: new Map()
+};
+
+/* --------------------------- publish queue ------------------------- *
+ * Rate limiting - not the network - is the dominant failure mode.
+ *
+ * Two properties matter. First, control frames must overtake bulk ones:
+ * if a 40-frame paste could delay a keepalive, the peer would look
+ * offline mid-send and the transfer would abort for no reason. Second,
+ * the window shrinks on pushback and recovers slowly, because the true
+ * ceiling depends on who else shares the machine's public IP.
+ * ------------------------------------------------------------------- */
+var CONTROL = 0, BULK = 1;
+var Q = {
+  items: [], tokens: BUCKET_CAP, cap: BUCKET_CAP, refill: REFILL_START, last: Date.now(),
+  running: false, paused: 0, nextGrow: 0, throttled: false, wins: 0,
+  fails: 0, openUntil: 0
+};
+try {
+  var learned = parseInt(localStorage.getItem("pushboard.pace"), 10);
+  if (learned >= REFILL_MIN && learned <= REFILL_MAX) Q.refill = learned;
+} catch (e) {}
+
+/*
+ * ntfy.sh caps a visitor at DAY_LIMIT messages per calendar day. We cannot see
+ * the relay's counter, so we keep our own and warn before it bites - a silent
+ * cliff at midnight-minus-one-message is a much worse failure than a warning.
+ */
+function spendDay(n) {
+  var today = new Date().toISOString().slice(0, 10);
+  if (S.dayKey !== today) { S.dayKey = today; S.daySpent = 0; }
+  S.daySpent += n;
+  try { localStorage.setItem("pushboard.day", today + ":" + S.daySpent); } catch (e) {}
+  if (S.daySpent === DAY_WARN) {
+    note("appNote", "warn", "You have used about " + DAY_WARN + " of the relay's " + DAY_LIMIT +
+      " messages allowed per day from this network. Sending may stop working until tomorrow.");
+  }
+}
+function loadDay() {
+  var today = new Date().toISOString().slice(0, 10);
+  S.dayKey = today; S.daySpent = 0;
+  try {
+    var raw = (localStorage.getItem("pushboard.day") || "").split(":");
+    if (raw[0] === today) S.daySpent = parseInt(raw[1], 10) || 0;
+  } catch (e) {}
+}
+function rememberPace() {
+  try { localStorage.setItem("pushboard.pace", String(Math.round(Q.refill))); } catch (e) {}
+}
+function tokensNow() {
+  var t = Date.now(), gained = (t - Q.last) / Q.refill;
+  if (gained > 0) { Q.tokens = Math.min(Q.cap, Q.tokens + gained); Q.last = t; }
+  return Q.tokens;
+}
+function onPushback() {
+  Q.cap = Math.max(1, Math.floor(Q.cap / 2));
+  Q.refill = Math.min(REFILL_MAX, Q.refill * 1.5);   // we were outrunning the relay: slow down
+  Q.tokens = 0; Q.last = Date.now();
+  Q.nextGrow = Date.now() + CAP_RECOVER_MS;
+  Q.throttled = true; Q.wins = 0;
+  Q.fails++;
+  rememberPace();
+  if (Q.fails >= BREAKER_TRIP) tripBreaker();
+  renderThrottle();
+}
+function onProgress() {
+  Q.wins++; Q.fails = 0;
+  if (Q.wins >= 8 && Q.refill > REFILL_MIN) {       // creep back only after a clear run
+    Q.refill = Math.max(REFILL_MIN, Q.refill * 0.9);
+    Q.wins = 0;
+    rememberPace();
+  }
+  if (Q.cap < BUCKET_CAP && Date.now() > Q.nextGrow) {
+    Q.cap += 1;                                     // additive recovery, multiplicative decrease
+    Q.nextGrow = Date.now() + CAP_RECOVER_MS;
+    if (Q.cap >= BUCKET_CAP) { Q.throttled = false; renderThrottle(); }
+  }
+}
+function insertControl(job) {
+  var i = Q.items.length ? 1 : 0;               // never displace the in-flight head
+  while (i < Q.items.length && Q.items[i].prio === CONTROL) i++;
+  Q.items.splice(i, 0, job);
+}
+/**
+ * Circuit breaker. Retrying into a wall is how a rate limit turns into an IP
+ * ban - the relay stops answering at the TCP level and the app simply goes
+ * dark. So after a run of consecutive failures we stop publishing entirely for
+ * a while and say so, rather than digging deeper.
+ */
+function tripBreaker() {
+  Q.openUntil = Date.now() + BREAKER_MS;
+  Q.items.forEach(function (j) { if (j.meta.group) j.meta.group.aborted = true; });
+  renderThrottle();
+  note("appNote", "err",
+    "The relay has stopped accepting messages from this network. Pushboard has paused for " +
+    Math.round(BREAKER_MS / 60000) + " minutes so the block is not made worse. " +
+    "Receiving still works. Nothing you sent was lost — the text stays in the box.");
+}
+function breakerOpen() { return Q.openUntil > Date.now(); }
+/*
+ * GET /v1/health is the one endpoint ntfy does NOT put behind its rate limiter
+ * (server.go routes it without a limitRequests wrapper), so we can ask "are you
+ * reachable yet?" as often as we like without spending any of the budget that
+ * got us paused in the first place. That turns the cooling period from a blind
+ * guess into a measurement.
+ */
+async function relayHealthy() {
+  try {
+    var res = await fetch(RELAY_HTTP + "/v1/health", { cache: "no-store", referrerPolicy: "no-referrer" });
+    if (!res.ok) return false;
+    var j = await res.json();
+    return j && j.healthy === true;
+  } catch (e) { return false; }
+}
+function enqueue(body, meta, prio) {
+  return new Promise(function (resolve) {
+    if (breakerOpen()) { resolve({ ok: false, status: 0, error: "paused" }); return; }
+    var job = { body: body, meta: meta || {}, resolve: resolve, tries: 0, prio: prio === undefined ? BULK : prio };
+    if (job.prio === CONTROL) insertControl(job); else Q.items.push(job);
+    pump();
+  });
+}
+async function pump() {
+  if (Q.running) return;
+  Q.running = true;
+  try {
+    while (Q.items.length) {
+      if (breakerOpen()) {
+        Q.items.forEach(function (j) { j.resolve({ ok: false, status: 0, error: "paused" }); });
+        Q.items.length = 0;
+        break;
+      }
+      if (Q.paused > Date.now()) { await sleep(Math.min(1000, Q.paused - Date.now())); continue; }
+      var job = Q.items[0];
+      // If a sibling frame already gave up, do not spend budget on the rest.
+      if (job.meta.group && job.meta.group.aborted) {
+        Q.items.shift(); job.resolve({ ok: false, status: 0, error: "aborted" }); continue;
+      }
+      if (tokensNow() < 1) { await sleep(Math.ceil((1 - Q.tokens) * Q.refill)); continue; }
+      Q.tokens -= 1;
+
+      var ok = false, status = 0, err = null;
+      try {
+        /*
+          * cache/firebase go in the QUERY STRING, not in headers, and we set no
+          * headers at all. ntfy reads either (server/util.go readParam: header
+          * first, then query), but a header named "Cache" is not CORS-safelisted,
+          * so it would force an OPTIONS preflight before every POST - two
+          * requests per publish instead of one. Chrome caches a preflight for
+          * only 5 seconds by default and ntfy sends no Access-Control-Max-Age,
+          * so that cost is not amortisable. A plain string body defaults to
+          * Content-Type: text/plain, which IS safelisted. One request, no
+          * preflight, half the rate-limit burn.
+          */
+        var res = await fetch(RELAY_HTTP + "/" + S.topic + "?cache=no&firebase=no", {
+          method: "POST",
+          body: job.body,
+          cache: "no-store",
+          referrerPolicy: "no-referrer"
+        });
+        status = res.status;
+        ok = res.ok;
+        try { await res.text(); } catch (e) {}
+      } catch (e) { err = e; }
+
+      spendDay(1);
+      if (ok) {
+        Q.items.shift();
+        onProgress();
+        job.resolve({ ok: true, status: status });
+        if (job.meta.onSent) job.meta.onSent();
+        continue;
+      }
+
+      job.tries++;
+      if (job.tries >= PUBLISH_TRIES) {
+        Q.items.shift();
+        if (job.meta.group) job.meta.group.aborted = true;
+        job.resolve({ ok: false, status: status, error: err ? String(err.message || err) : "http " + status });
+        continue;
+      }
+      onPushback();
+      /*
+       * One backoff, not two. onPushback() has just widened the token bucket,
+       * which is the only thing that should govern our rate; adding an
+       * independent exponential on top multiplied the two and stalled a single
+       * frame for minutes. Waiting one refill interval means precisely "until
+       * the relay has replenished a token for us", and the escalation still
+       * happens - through the bucket, once.
+       */
+      var wait = Math.max(BACKOFF_BASE, Math.min(BACKOFF_MAX, Q.refill)) + Math.floor(Math.random() * 700);
+      Q.paused = Date.now() + wait;
+      if (job.meta.onRetry) job.meta.onRetry(status || 0, wait);
+    }
+  } finally { Q.running = false; }
+}
+function queueBusy() { return Q.items.length > 0 || Q.paused > Date.now(); }
+
+/* ---------------------------- framing ------------------------------ */
+function aad(typ, from, to, id, total) {
+  return te.encode("pushboard/v1|" + typ + "|" + from + "|" + to + "|" + id + "|" + total);
+}
+async function sealFrame(typ, to, key, plainU8, id, total) {
+  var iv = rand(12);
+  var ct = await crypto.subtle.encrypt(
+    { name: "AES-GCM", iv: iv, additionalData: aad(typ, S.myId, to, id, total) }, key, plainU8);
+  return { iv: b64u(iv), d: b64u(new Uint8Array(ct)) };
+}
+async function openFrame(typ, from, to, key, ivB64, dataB64, id, total) {
+  var pt = await crypto.subtle.decrypt(
+    { name: "AES-GCM", iv: unb64u(ivB64), additionalData: aad(typ, from, to, id, total) }, key, unb64u(dataB64));
+  return new Uint8Array(pt);
+}
+function envelope(o) {
+  var e = { v: PROTO, typ: o.typ, id: o.id, from: S.myId, to: o.to || "", n: o.n | 0, total: o.total | 0, t: Date.now(), iv: o.iv, d: o.d };
+  return JSON.stringify(e);
+}
+
+function pad(u8) {
+  var total = 4 + u8.length;
+  var padded = Math.ceil(total / PAD_BLOCK) * PAD_BLOCK;
+  var out = new Uint8Array(padded), dv = new DataView(out.buffer);
+  dv.setUint32(0, u8.length, false);
+  out.set(u8, 4);
+  return out;
+}
+function unpad(u8) {
+  if (u8.length < 4) throw new Error("short payload");
+  var n = new DataView(u8.buffer, u8.byteOffset, u8.byteLength).getUint32(0, false);
+  if (n > u8.length - 4) throw new Error("bad padding");
+  return u8.subarray(4, 4 + n);
+}
+
+/* ---------------------------- handshake ---------------------------- */
+async function makeKeypair() {
+  try {
+    var kp = await crypto.subtle.generateKey({ name: "X25519" }, true, ["deriveBits"]);
+    return { kp: kp, alg: "X25519" };
+  } catch (e) {
+    var kp2 = await crypto.subtle.generateKey({ name: "ECDH", namedCurve: "P-256" }, true, ["deriveBits"]);
+    return { kp: kp2, alg: "P-256" };
+  }
+}
+async function initKeys() {
+  var r = await makeKeypair();
+  S.kp = r.kp; S.alg = r.alg;
+  S.myPub = new Uint8Array(await crypto.subtle.exportKey("raw", r.kp.publicKey));
+  S.myPubB64 = b64u(S.myPub);
+}
+async function deriveSession(peerPubU8, peerAlg) {
+  if (peerAlg !== S.alg) throw new Error("algorithm mismatch: peer uses " + peerAlg);
+  var algo = S.alg === "X25519" ? { name: "X25519" } : { name: "ECDH", namedCurve: "P-256" };
+  var pk = await crypto.subtle.importKey("raw", peerPubU8, algo, false, []);
+  var params = S.alg === "X25519" ? { name: "X25519", public: pk } : { name: "ECDH", public: pk };
+  var bitLen = S.alg === "X25519" ? 256 : 256;
+  var shared = new Uint8Array(await crypto.subtle.deriveBits(params, S.kp.privateKey, bitLen));
+
+  // Order-independent salt so both sides land on the same key.
+  var a = S.myPub, b = peerPubU8;
+  var salt = cmpBytes(a, b) <= 0 ? concat(a, b) : concat(b, a);
+  var ikm = concat(shared, S.master);                 // phrase is mixed in: the relay's
+  var raw = await hkdf(ikm, salt, "session", 32);     // view of the exchange is not enough
+  return aesKey(raw);
+}
+
+async function sendHello() {
+  if (!S.hsKey || !S.myPubB64) return;
+  S.lastHelloAt = Date.now();
+  var id = randId(12);
+  var body = te.encode(JSON.stringify({ pub: S.myPubB64, alg: S.alg }));
+  var f = await sealFrame("hello", "", S.hsKey, body, id, 1);
+  await enqueue(envelope({ typ: "hello", id: id, to: "", n: 0, total: 1, iv: f.iv, d: f.d }), null, CONTROL);
+}
+
+async function onHello(env, plain) {
+  var info;
+  try { info = JSON.parse(td.decode(plain)); } catch (e) { return; }
+  if (!info || typeof info.pub !== "string" || typeof info.alg !== "string") return;
+  if (info.pub.length > 200) return;
+
+  var peer = S.peers.get(env.from) || { pub: "", alg: "", key: null, lastSeen: 0, skew: 0, pubSeenAt: 0 };
+  peer.lastSeen = Date.now();
+  peer.skew = Date.now() - (typeof env.t === "number" ? env.t : Date.now());
+  var isNew = peer.pub !== info.pub;
+  S.peers.set(env.from, peer);
+
+  if (isNew) {
+    try {
+      peer.key = await deriveSession(unb64u(info.pub), info.alg);
+      peer.pub = info.pub; peer.alg = info.alg; peer.pubSeenAt = Date.now();
+      S.peers.set(env.from, peer);
+      // Reply unless our own key demonstrably already reached them. A hello we
+      // broadcast *before* we knew they were listening proves nothing - the relay
+      // keeps nothing, so it went into the void. Only a hello sent after we
+      // learned of them is guaranteed to have been delivered.
+      if (S.lastHelloAt < peer.pubSeenAt) sendHello();
+    } catch (e) {
+      note("appNote", "err", "Could not agree a key with the other machine: " + e.message);
+    }
+  }
+  renderPeer();
+}
+
+/* ---------------------------- transport ---------------------------- */
+function wsConnect() {
+  if (!S.topic || !S.wantOpen) return;
+  setConn("connecting", "connecting…");
+  var ws;
+  try { ws = new WebSocket(RELAY_WS + "/" + S.topic + "/ws"); }
+  catch (e) { scheduleReconnect(); return; }
+  S.ws = ws;
+
+  ws.onopen = function () {
+    S.backoff = 1000;
+    setConn("on", "connected");
+    sendHello();
+  };
+  ws.onmessage = function (ev) {
+    var m;
+    try { m = JSON.parse(ev.data); } catch (e) { return; }
+    if (!m || m.event !== "message" || typeof m.message !== "string") return;
+    handleWire(m.message);
+  };
+  ws.onclose = function () { if (S.ws === ws) { setConn("off", "reconnecting…"); scheduleReconnect(); } };
+  ws.onerror = function () { try { ws.close(); } catch (e) {} };
+}
+function scheduleReconnect() {
+  if (!S.wantOpen) return;
+  var wait = Math.min(20000, S.backoff) + Math.floor(Math.random() * 600);
+  S.backoff = Math.min(20000, S.backoff * 2);
+  setTimeout(function () { if (S.wantOpen) wsConnect(); }, wait);
+}
+function wsClose() {
+  S.wantOpen = false;
+  if (S.ws) { try { S.ws.onclose = null; S.ws.close(); } catch (e) {} S.ws = null; }
+  setConn("off", "disconnected");
+}
+
+/* --------------------------- inbound path -------------------------- */
+function seenBefore(k) {
+  if (S.seen.has(k)) return true;
+  S.seen.add(k); S.seenQ.push(k);
+  if (S.seenQ.length > 3000) S.seen.delete(S.seenQ.shift());
+  return false;
+}
+
+async function handleWire(raw) {
+  var env;
+  try { env = JSON.parse(raw); } catch (e) { return; }
+  if (!env || env.v !== PROTO) return;
+  if (typeof env.typ !== "string" || typeof env.from !== "string" || typeof env.id !== "string") return;
+  if (env.from.length > 16 || env.id.length > 24) return;
+  if (typeof env.iv !== "string" || typeof env.d !== "string") return;
+  if (env.typ !== "diag" && env.from === S.myId) return;                 // never echo ourselves
+  if (env.to && env.to !== S.myId) return;
+  if (typeof env.t === "number" && Math.abs(Date.now() - env.t) > CLOCK_SLOP_MS) return;
+  if (seenBefore(env.from + "|" + env.typ + "|" + env.id + "|" + env.n)) return;
+
+  if (env.typ === "hello") {
+    try {
+      var p = await openFrame("hello", env.from, "", S.hsKey, env.iv, env.d, env.id, 1);
+      await onHello(env, p);
+    } catch (e) {}
+    return;
+  }
+  if (env.typ === "diag") {
+    var w = S.diagWaiters.get(env.id);
+    if (w) { S.diagWaiters.delete(env.id); w(); }
+    return;
+  }
+
+  var peer = S.peers.get(env.from);
+  if (!peer || !peer.key) { sendHello(); return; }   // unknown peer: re-handshake rather than guess
+
+  if (env.typ === "ack")  return onAck(env, peer);
+  if (env.typ === "need") return onNeed(env, peer);
+  if (env.typ === "msg")  return onChunk(env, peer);
+}
+
+function onChunk(env, peer) {
+  var total = env.total | 0, n = env.n | 0;
+  if (!(total >= 1 && total <= MAX_CHUNKS) || !(n >= 0 && n < total)) return;
+  if (env.d.length > CHUNK_CHARS + 64) return;
+
+  var rec = S.inbound.get(env.id);
+  if (!rec) {
+    rec = { chunks: new Array(total), got: 0, total: total, iv: env.iv, from: env.from, timer: null, needs: 0, bytes: 0 };
+    S.inbound.set(env.id, rec);
+  }
+  if (rec.total !== total || rec.from !== env.from) return;
+  if (rec.chunks[n] !== undefined) return;                    // first writer wins; ignore injected dupes
+
+  if (S.bufferedBytes + env.d.length > MAX_BUFFER) { S.inbound.delete(env.id); return; }
+  rec.chunks[n] = env.d; rec.got++; rec.bytes += env.d.length; S.bufferedBytes += env.d.length;
+
+  if (rec.timer) clearTimeout(rec.timer);
+  if (rec.got === rec.total) { finishInbound(env.id, rec, peer); return; }
+
+  showIncomingProgress(rec);
+  rec.timer = setTimeout(function () { requestRepair(env.id, rec, peer); }, NEED_IDLE_MS);
+}
+
+async function requestRepair(id, rec, peer) {
+  if (rec.needs >= MAX_NEEDS) {
+    dropInbound(id, rec);
+    note("appNote", "err", "An incoming message arrived incomplete and could not be repaired.");
+    return;
+  }
+  rec.needs++;
+  var miss = [], i;
+  for (i = 0; i < rec.total; i++) if (rec.chunks[i] === undefined) miss.push(i);
+  if (!miss.length) return;
+  try {
+    var nid = randId(12);
+    var body = te.encode(JSON.stringify({ ref: id, miss: miss.slice(0, 120) }));
+    var f = await sealFrame("need", rec.from, peer.key, body, nid, 1);
+    await enqueue(envelope({ typ: "need", id: nid, to: rec.from, n: 0, total: 1, iv: f.iv, d: f.d }), null, CONTROL);
+  } catch (e) {}
+  rec.timer = setTimeout(function () { requestRepair(id, rec, peer); }, NEED_IDLE_MS * (rec.needs + 1));
+}
+
+function dropInbound(id, rec) {
+  S.bufferedBytes -= rec.bytes;
+  if (S.bufferedBytes < 0) S.bufferedBytes = 0;
+  if (rec.timer) clearTimeout(rec.timer);
+  S.inbound.delete(id);
+  showIncomingProgress(null);
+}
+
+async function finishInbound(id, rec, peer) {
+  var bytes = rec.bytes;
+  S.bufferedBytes -= bytes; if (S.bufferedBytes < 0) S.bufferedBytes = 0;
+  if (rec.timer) clearTimeout(rec.timer);
+  S.inbound.delete(id);
+  showIncomingProgress(null);
+
+  try {
+    var payload = rec.chunks.join("");
+    var plain = await openFrame("msg", rec.from, S.myId, peer.key, rec.iv, payload, id, rec.total);
+    var text = td.decode(await gunzip(unpad(plain)));
+    addReceived(text);
+
+    var aid = randId(12);
+    var f = await sealFrame("ack", rec.from, peer.key, te.encode(JSON.stringify({ ref: id })), aid, 1);
+    enqueue(envelope({ typ: "ack", id: aid, to: rec.from, n: 0, total: 1, iv: f.iv, d: f.d }), null, CONTROL);
+  } catch (e) {
+    note("appNote", "err", "A message failed to decrypt and was discarded.");
+  }
+}
+
+async function onAck(env, peer) {
+  var info;
+  try { info = JSON.parse(td.decode(await openFrame("ack", env.from, S.myId, peer.key, env.iv, env.d, env.id, 1))); }
+  catch (e) { return; }
+  var out = S.outbox.get(info && info.ref);
+  if (!out) return;
+  if (out.timer) clearTimeout(out.timer);
+  S.outbox.delete(info.ref);
+  if (S.outbox.size === 0) {                 // every peer has it, so the box can be cleared
+    setSendStatus("ok", "Delivered — the other machine has it.");
+    $("compose").value = "";
+    updateComposeInfo();
+  } else {
+    setSendStatus("info", "Delivered to one machine, waiting for the rest…");
+  }
+}
+
+async function onNeed(env, peer) {
+  var info;
+  try { info = JSON.parse(td.decode(await openFrame("need", env.from, S.myId, peer.key, env.iv, env.d, env.id, 1))); }
+  catch (e) { return; }
+  var out = S.outbox.get(info && info.ref);
+  if (!out || !Array.isArray(info.miss)) return;
+  setSendStatus("warn", "Other machine missed " + info.miss.length + " part(s) — resending.");
+  info.miss.slice(0, MAX_CHUNKS).forEach(function (n) {
+    n = n | 0;
+    if (n >= 0 && n < out.frames.length) enqueue(out.frames[n]);
+  });
+  armAckTimer(info.ref, out);
+}
+
+/* -------------------------- outbound path -------------------------- */
+function onlinePeers() {
+  var now = Date.now(), out = [];
+  S.peers.forEach(function (p, id) { if (p.key && now - p.lastSeen < PEER_STALE_MS) out.push(id); });
+  return out;
+}
+/** Cheap on-demand presence, instead of an expensive heartbeat. */
+function nudgePeer() {
+  if (S.wsState !== "ready") return;
+  var now = Date.now(), quiet = true;
+  S.peers.forEach(function (p) { if (now - p.lastSeen < HELLO_ON_FOCUS) quiet = false; });
+  if (quiet && now - S.lastHelloAt > HELLO_ON_FOCUS) sendHello();
+}
+
+async function sendText(text) {
+  if (breakerOpen()) {
+    setSendStatus("err", "Sending is paused for " + Math.ceil((Q.openUntil - Date.now()) / 60000) +
+      " more minute(s) — the relay is refusing this network. Your text is safe in the box.");
+    return;
+  }
+  var peers = onlinePeers();
+  if (!peers.length) { setSendStatus("err", "No peer online — nothing was sent."); return; }
+
+  setSendStatus("info", "Encrypting…");
+  var packed = pad(await gzip(te.encode(text)));
+
+  // Ciphertext length is deterministic (plaintext + GCM tag), so the frame
+  // count is known before sealing - which matters, because it is authenticated.
+  var b64Chars = Math.ceil((packed.length + 16) * 4 / 3);
+  var total = Math.max(1, Math.ceil(b64Chars / CHUNK_CHARS));
+  if (total > MAX_CHUNKS) { setSendStatus("err", "That is too large to send in one go."); return; }
+
+  var group = { failed: 0, sentOk: 0, done: 0, total: total * peers.length, aborted: false };
+  if (total > 1) setSendStatus("info", "Sending 0/" + group.total + "… (large pastes are paced to stay inside the relay's limit)");
+  var ids = [];
+
+  for (var pi = 0; pi < peers.length; pi++) {
+    await sendToPeer(peers[pi], packed, total, group, ids);
+  }
+
+  if (!group.sentOk && group.failed) {
+    ids.forEach(function (i) { var o = S.outbox.get(i); if (o && o.timer) clearTimeout(o.timer); S.outbox.delete(i); });
+    setSendStatus("err", breakerOpen()
+      ? "Sending paused — the relay is refusing this network. Your text is still here."
+      : "Could not reach the relay — " + group.failed + " part(s) rejected. Your text is still here; press Send to try again.");
+  } else if (group.failed) {
+    setSendStatus("warn", "Sent, but " + group.failed + " part(s) were rejected. Waiting for confirmation…");
+  } else {
+    setSendStatus("info", "Sent — waiting for confirmation…");
+  }
+}
+
+async function sendToPeer(to, packed, total, group, ids) {
+  var peer = S.peers.get(to);
+  if (!peer || !peer.key) { group.failed++; return; }
+
+  var id = randId(12);                       // one id per peer, so acks never collide
+  ids.push(id);
+  var sealed = await sealFrame("msg", to, peer.key, packed, id, total);
+  var payload = sealed.d, frames = [], i;
+  for (i = 0; i < total; i++) {
+    frames.push(envelope({ typ: "msg", id: id, to: to, n: i, total: total, iv: sealed.iv, d: payload.substr(i * CHUNK_CHARS, CHUNK_CHARS) }));
+  }
+
+  var out = { frames: frames, to: to, timer: null, attempt: 1, total: total };
+  S.outbox.set(id, out);
+
+  var results = await Promise.all(frames.map(function (f) {
+    return enqueue(f, {
+      group: group,
+      onSent: function () {
+        group.done++;
+        if (queueBusy()) setSendStatus("info", "Sending " + group.done + "/" + group.total + "…");
+      },
+      onRetry: function (st, wait) {
+        setSendStatus("warn", "Relay is pacing us" + (st ? " (" + st + ")" : "") +
+          " — retrying part " + (group.done + 1) + " of " + group.total + " in " + Math.round(wait / 1000) + "s. Nothing is lost.");
+      }
+    }, BULK);
+  }));
+
+  var bad = results.filter(function (r) { return !r.ok; }).length;
+  if (bad) group.failed += bad; else group.sentOk++;
+  armAckTimer(id, out);
+}
+
+function armAckTimer(id, out) {
+  if (out.timer) clearTimeout(out.timer);
+  out.timer = setTimeout(function () {
+    if (!S.outbox.has(id)) return;
+    // Do not call it a failure while we are still queued or backing off.
+    if (queueBusy()) { armAckTimer(id, out); return; }
+    if (out.attempt >= 2 || onlinePeers().indexOf(out.to) === -1) {
+      S.outbox.delete(id);
+      setSendStatus("err", "Not confirmed by the other machine. Your text is still in the box — press Send to try again.");
+      return;
+    }
+    out.attempt++;
+    setSendStatus("warn", "No confirmation yet — resending…");
+    out.frames.forEach(function (f) { enqueue(f, null, BULK); });
+    armAckTimer(id, out);
+  }, ACK_WAIT_MS);
+}
+
+/* ------------------------------- UI -------------------------------- */
+function note(where, kind, text) {
+  var el = $(where);
+  if (!el) return;
+  if (!text) { el.innerHTML = ""; return; }
+  var d = document.createElement("div");
+  d.className = "note " + (kind || "");
+  d.textContent = text;
+  el.innerHTML = ""; el.appendChild(d);
+}
+function renderThrottle() {
+  var el = $("connText");
+  if (!el) return;
+  var d = $("connDot");
+  var live = S.ws && S.ws.readyState === 1;
+  if (breakerOpen()) {
+    el.textContent = live ? "receiving only · sending paused" : "sending paused";
+    d.className = "dot err";
+  } else if (Q.throttled && live) {
+    el.textContent = "connected · relay pacing us";
+    d.className = "dot warn";
+  } else if (live) {
+    el.textContent = "connected";
+    d.className = "dot on";
+  }
+  updateSendEnabled();
+}
+function setConn(state, text) {
+  var d = $("connDot");
+  d.className = "dot" + (state === "on" ? " on" : state === "connecting" ? " warn" : " err");
+  $("connText").textContent = text;
+  if (state === "on") renderThrottle();
+  updateSendEnabled();
+}
+function renderPeer() {
+  var on = onlinePeers();
+  var d = $("peerDot");
+  d.className = "dot" + (on.length ? " on" : "");
+  $("peerText").textContent = on.length === 0 ? "waiting for other machine"
+    : on.length === 1 ? "peer online, encrypted" : on.length + " peers online";
+  var skewed = false;
+  S.peers.forEach(function (p) { if (Math.abs(p.skew) > 60000) skewed = true; });
+  if (skewed) note("appNote", "warn", "The two machines' clocks differ by more than a minute. Everything still works, but check the VM's clock.");
+  updateSendEnabled();
+}
+function setSendStatus(kind, text) {
+  note("sendStatus", kind === "info" ? "" : kind, text);
+  if (kind === "ok" || kind === "err") setSendBusy(false);
+}
+function setSendBusy(b) {
+  $("send").disabled = b || !canSend();
+  $("send").textContent = b ? "Sending…" : "Send";
+  if (b) $("send").disabled = true;
+}
+function canSend() {
+  return S.wsState === "ready" && !breakerOpen() && onlinePeers().length > 0 && $("compose").value.length > 0;
+}
+function updateSendEnabled() {
+  var btn = $("send");
+  if (!btn) return;
+  btn.disabled = !canSend();
+}
+function updateComposeInfo() {
+  var v = $("compose").value, n = te.encode(v).length;
+  var info = v.length ? v.length.toLocaleString() + " chars · " + bytesFmt(n) : "";
+  if (v.length > MAX_INPUT) info = "Too long — " + v.length.toLocaleString() + " of " + MAX_INPUT.toLocaleString() + " characters max";
+  $("composeInfo").textContent = info;
+  updateSendEnabled();
+}
+function showIncomingProgress(rec) {
+  if (!rec) { note("appNote", "", ""); return; }
+  note("appNote", "", "Receiving… " + rec.got + "/" + rec.total + " parts");
+}
+function addReceived(text) {
+  S.received.unshift({ text: text, at: new Date() });
+  if (S.received.length > 10) S.received.length = 10;
+  renderInbox();
+  note("appNote", "ok", "New text received.");
+  setTimeout(function () { note("appNote", "", ""); }, 2500);
+}
+function renderInbox() {
+  var box = $("inbox");
+  box.innerHTML = "";
+  $("clearIn").classList.toggle("hidden", S.received.length === 0);
+  if (!S.received.length) {
+    var p = document.createElement("p");
+    p.className = "small";
+    p.textContent = "Nothing yet. Received text is held in memory only — it disappears when you close or reload this tab.";
+    box.appendChild(p);
+    return;
+  }
+  S.received.forEach(function (item) {
+    var wrap = document.createElement("div"); wrap.className = "msg";
+    var pre = document.createElement("pre"); pre.textContent = item.text;   // textContent: never parsed as markup
+    var meta = document.createElement("div"); meta.className = "meta";
+    var btn = document.createElement("button"); btn.type = "button"; btn.textContent = "Copy";
+    btn.addEventListener("click", function () { copyText(item.text, btn); });
+    var info = document.createElement("span"); info.className = "small";
+    info.textContent = item.at.toLocaleTimeString() + " · " + item.text.length.toLocaleString() + " chars";
+    meta.appendChild(btn); meta.appendChild(info);
+    wrap.appendChild(pre); wrap.appendChild(meta);
+    box.appendChild(wrap);
+  });
+}
+function copyText(text, btn) {
+  var done = function (ok) {
+    var old = btn.textContent;
+    btn.textContent = ok ? "Copied ✓" : "Press ⌘/Ctrl+C";
+    setTimeout(function () { btn.textContent = old; }, 1600);
+  };
+  if (navigator.clipboard && navigator.clipboard.writeText) {
+    navigator.clipboard.writeText(text).then(function () { done(true); }, function () { fallbackCopy(text, done); });
+  } else fallbackCopy(text, done);
+}
+function fallbackCopy(text, done) {
+  var ta = document.createElement("textarea");
+  ta.value = text;
+  ta.setAttribute("readonly", "");
+  ta.style.position = "fixed"; ta.style.top = "-1000px";
+  document.body.appendChild(ta);
+  ta.select();
+  var ok = false;
+  try { ok = document.execCommand("copy"); } catch (e) {}
+  document.body.removeChild(ta);
+  done(ok);
+}
+
+/* --------------------------- setup screen -------------------------- */
+function renderPhrase(words) {
+  var g = $("wordGrid");
+  g.innerHTML = "";
+  words.forEach(function (w) {
+    var s = document.createElement("span"); s.className = "word"; s.textContent = w; g.appendChild(s);
+  });
+  g.dataset.phrase = words.join(" ");
+  var bits = Math.floor(words.length * Math.log2(WORDS.length));
+  $("entropy").textContent = "≈ " + bits + " bits of entropy";
+}
+function currentPhrase() {
+  var typed = $("phrase").value.trim();
+  return typed ? typed : ($("wordGrid").dataset.phrase || "");
+}
+
+async function startSession(phrase) {
+  var norm = normalisePhrase(phrase);
+  var words = norm.split(" ").filter(Boolean);
+  if (words.length < 4) { note("setupNote", "err", "Use at least four words — six is the default for a reason."); return; }
+
+  note("setupNote", "", "Deriving keys…");
+  $("connect").disabled = true;
+  try {
+    S.master = await deriveMaster(norm);
+    var salt = new Uint8Array(0);
+    S.topic = "pb" + hex(await hkdf(S.master, salt, "topic", 16));
+    S.hsKey = await aesKey(await hkdf(S.master, salt, "hs", 32));
+    S.fp = fingerprintWords(await hkdf(S.master, salt, "fp", 8));
+    await initKeys();
+  } catch (e) {
+    note("setupNote", "err", "Could not derive keys: " + e.message);
+    $("connect").disabled = false;
+    return;
+  }
+
+  if (S.remember) { try { localStorage.setItem("pushboard.phrase", norm); } catch (e) {} }
+  else { try { localStorage.removeItem("pushboard.phrase"); } catch (e) {} }
+
+  $("setup").classList.add("hidden");
+  $("app").classList.remove("hidden");
+  $("fpText").textContent = S.fp;
+  S.wsState = "ready";
+  S.wantOpen = true;
+  wsConnect();
+
+  setInterval(renderPeer, 5000);
+  setInterval(async function () {
+    if (!Q.openUntil || breakerOpen()) return;
+    // Cooling period is over. Confirm with the free health endpoint before
+    // resuming, so we never walk straight back into a ban that is still active.
+    if (await relayHealthy()) {
+      Q.openUntil = 0; Q.fails = 0; Q.tokens = 1; Q.last = Date.now();
+      note("appNote", "ok", "The relay is reachable again — sending has resumed.");
+    } else {
+      Q.openUntil = Date.now() + BREAKER_MS;
+      note("appNote", "warn", "The relay is still refusing this network. Waiting another " +
+        Math.round(BREAKER_MS / 60000) + " minutes. Receiving is unaffected.");
+    }
+    renderThrottle();
+  }, HEALTH_MS);
+  $("compose").focus();
+}
+
+function wipe() {
+  wsClose();
+  try {
+    localStorage.removeItem("pushboard.phrase");
+    localStorage.removeItem("pushboard.pace");
+    localStorage.removeItem("pushboard.day");
+  } catch (e) {}
+  S.master = null; S.topic = null; S.hsKey = null; S.kp = null; S.myPub = null; S.myPubB64 = "";
+  S.peers.clear(); S.inbound.clear(); S.outbox.clear(); S.received = [];
+  S.seen.clear(); S.seenQ = []; S.bufferedBytes = 0;
+  Q.items.length = 0;
+  $("compose").value = "";
+  location.reload();
+}
+
+/* --------------------------- diagnostics --------------------------- */
+function diagRow(t, k, v, good) {
+  var tr = document.createElement("tr");
+  var a = document.createElement("td"); a.textContent = k;
+  var b = document.createElement("td"); b.textContent = v;
+  if (good === true) b.style.color = "var(--accent)";
+  if (good === false) b.style.color = "var(--err)";
+  tr.appendChild(a); tr.appendChild(b); t.appendChild(tr);
+}
+async function runDiagnostics() {
+  var t = $("diagTable"); t.innerHTML = "";
+  $("diagStatus").textContent = "running…";
+  var m = navigator.userAgent.match(/Chrome\/(\d+)/);
+
+  diagRow(t, "Browser", m ? "Chrome " + m[1] : navigator.userAgent.slice(0, 60));
+  diagRow(t, "Loaded from", location.protocol === "file:" ? "local copy (file://)" : location.origin,
+    location.protocol === "file:" ? true : null);
+  diagRow(t, "Secure context", String(window.isSecureContext), window.isSecureContext);
+  diagRow(t, "Key agreement", S.alg || "not started", S.alg === "X25519");
+  diagRow(t, "Compression", typeof CompressionStream === "function" ? "gzip available" : "missing",
+    typeof CompressionStream === "function");
+  diagRow(t, "Clipboard write", navigator.clipboard && navigator.clipboard.writeText ? "available" : "fallback only",
+    !!(navigator.clipboard && navigator.clipboard.writeText));
+  diagRow(t, "Relay", RELAY_HTTP, RELAY_HTTP === "https://ntfy.sh");
+  diagRow(t, "Channel", S.topic ? S.topic.slice(0, 10) + "… (derived from your phrase)" : "—");
+  diagRow(t, "Room fingerprint", S.fp || "—");
+  diagRow(t, "This device", S.myId);
+  diagRow(t, "Socket", S.ws ? ["connecting", "open", "closing", "closed"][S.ws.readyState] : "none",
+    S.ws && S.ws.readyState === 1);
+
+  var peers = [];
+  S.peers.forEach(function (p, id) {
+    peers.push(id + " (" + (p.key ? "encrypted" : "no key") + ", seen " + Math.round((Date.now() - p.lastSeen) / 1000) + "s ago)");
+  });
+  diagRow(t, "Peers", peers.length ? peers.join(", ") : "none", peers.length > 0);
+
+  var t0 = performance.now();
+  try { await deriveMaster("diagnostic timing probe words here"); } catch (e) {}
+  diagRow(t, "Key stretching", Math.round(performance.now() - t0) + " ms for " + PBKDF2_ITERS.toLocaleString() + " rounds");
+
+  if (S.topic && S.ws && S.ws.readyState === 1) {
+    var id = randId(12), started = performance.now();
+    var rtt = await new Promise(function (resolve) {
+      var done = false;
+      S.diagWaiters.set(id, function () { if (!done) { done = true; resolve(Math.round(performance.now() - started)); } });
+      enqueue(envelope({ typ: "diag", id: id, to: "", n: 0, total: 1, iv: "", d: "" }), null, CONTROL);
+      setTimeout(function () { if (!done) { done = true; S.diagWaiters.delete(id); resolve(-1); } }, 12000);
+    });
+    diagRow(t, "Relay round trip", rtt < 0 ? "no echo within 12s" : rtt + " ms", rtt >= 0);
+  } else {
+    diagRow(t, "Relay round trip", "socket not open", false);
+  }
+  diagRow(t, "Publish budget", Math.floor(tokensNow()) + " of " + Math.round(Q.cap) + " ready (ceiling " + BUCKET_CAP + ")",
+    !Q.throttled);
+  diagRow(t, "Learned send rate", "1 frame per " + (Q.refill / 1000).toFixed(1) + "s" +
+    (Q.throttled ? " — relay is pacing us right now" : ""), Q.refill <= REFILL_START);
+  diagRow(t, "Queue", Q.items.length + " frame(s) waiting", Q.items.length < 5);
+  diagRow(t, "Relay budget today", S.daySpent + " of ~" + DAY_LIMIT + " messages used",
+    S.daySpent < DAY_WARN);
+  var healthy = await relayHealthy();      // free: this endpoint is not rate limited
+  diagRow(t, "Relay reachable", healthy
+    ? "yes — " + RELAY_HTTP + " answered its health check"
+    : "no — " + RELAY_HTTP + " is not responding from this network", healthy);
+  diagRow(t, "Sending", breakerOpen()
+    ? "paused for " + Math.ceil((Q.openUntil - Date.now()) / 1000) + "s after repeated refusals"
+    : "allowed", !breakerOpen());
+  $("diagStatus").textContent = "done";
+}
+
+/* ------------------------------ boot ------------------------------- */
+async function showSourceHash() {
+  var el = $("srcHash");
+  if (location.protocol === "file:") {
+    el.textContent = "running from a local copy";
+    return;
+  }
+  try {
+    var buf = await (await fetch(location.href, { cache: "no-store" })).arrayBuffer();
+    var h = new Uint8Array(await crypto.subtle.digest("SHA-256", buf));
+    el.textContent = "source " + hex(h).slice(0, 16);
+    el.title = "SHA-256 of this page: " + hex(h);
+  } catch (e) { el.textContent = ""; }
+}
+
+function boot() {
+  if (!window.crypto || !crypto.subtle || typeof CompressionStream !== "function") {
+    note("setupNote", "err", "This browser is missing WebCrypto or compression support. Use a current Chrome.");
+    $("connect").disabled = true;
+    return;
+  }
+
+  var isFile = location.protocol === "file:";
+  $("modeDot").className = "dot" + (isFile ? " on" : " warn");
+  $("modeText").textContent = isFile ? "local copy" : "served over the web";
+  $("modeBadge").title = isFile
+    ? "Best case: this file came from your disk, so no server can change it between sessions."
+    : "Anyone who can alter what this URL serves could alter this page. Save it locally and open the file for the strongest guarantee.";
+
+  loadDay();
+  renderPhrase(genPhrase(S.phraseWords));
+  showSourceHash();
+
+  var saved = null;
+  try { saved = localStorage.getItem("pushboard.phrase"); } catch (e) {}
+  if (saved) {
+    $("phrase").value = saved;
+    $("manualBox").open = true;
+    $("genBox").classList.add("hidden");
+    note("setupNote", "", "Using the phrase remembered on this device.");
+  }
+
+  $("regen").addEventListener("click", function () { renderPhrase(genPhrase(S.phraseWords)); });
+  $("lenToggle").addEventListener("click", function () {
+    S.phraseWords = S.phraseWords === 6 ? 8 : 6;
+    $("lenToggle").textContent = S.phraseWords === 6 ? "Use 8 words" : "Use 6 words";
+    renderPhrase(genPhrase(S.phraseWords));
+  });
+  $("copyPhrase").addEventListener("click", function (e) { copyText($("wordGrid").dataset.phrase || "", e.currentTarget); });
+  $("remember").addEventListener("change", function (e) { S.remember = e.target.checked; });
+  $("connect").addEventListener("click", function () { startSession(currentPhrase()); });
+  $("phrase").addEventListener("keydown", function (e) { if (e.key === "Enter") startSession(currentPhrase()); });
+
+  $("compose").addEventListener("input", updateComposeInfo);
+  $("compose").addEventListener("focus", nudgePeer);
+  $("compose").addEventListener("keydown", function (e) {
+    if ((e.metaKey || e.ctrlKey) && e.key === "Enter") { e.preventDefault(); doSend(); }
+  });
+  $("send").addEventListener("click", doSend);
+  $("clearIn").addEventListener("click", function () { S.received = []; renderInbox(); });
+  $("wipe").addEventListener("click", function () {
+    if (confirm("Forget the phrase on this device and clear everything on screen?")) wipe();
+  });
+  $("runDiag").addEventListener("click", runDiagnostics);
+
+  window.addEventListener("online", function () { if (S.wantOpen && (!S.ws || S.ws.readyState > 1)) { S.backoff = 1000; wsConnect(); } });
+  document.addEventListener("visibilitychange", function () {
+    if (!document.hidden && S.wantOpen) {
+      if (!S.ws || S.ws.readyState > 1) { S.backoff = 1000; wsConnect(); } else sendHello();
+    }
+  });
+
+  updateComposeInfo();
+  renderInbox();
+}
+
+function doSend() {
+  var v = $("compose").value;
+  if (!v) return;
+  if (v.length > MAX_INPUT) { setSendStatus("err", "Too long. Trim it below " + MAX_INPUT.toLocaleString() + " characters."); return; }
+  if (breakerOpen()) { setSendStatus("err", "Sending is paused — the relay is refusing this network."); return; }
+  if (!onlinePeers().length) { setSendStatus("err", "The other machine is not connected yet."); return; }
+  setSendBusy(true);
+  sendText(v).catch(function (e) { setSendStatus("err", "Send failed: " + e.message); });
+}
+
+if (document.readyState === "loading") document.addEventListener("DOMContentLoaded", boot);
+else boot();
+
+/* Exposed only so the automated tests can drive the protocol. */
+window.__pb = { S: S, Q: Q, sendText: sendText, genPhrase: genPhrase, deriveMaster: deriveMaster,
+                gzip: gzip, gunzip: gunzip, pad: pad, unpad: unpad, b64u: b64u, unb64u: unb64u,
+                onlinePeers: onlinePeers, WORDS: WORDS,
+                onPushback: onPushback, insertControl: insertControl, queueBusy: queueBusy,
+                relayHealthy: relayHealthy,
+                relay: function () { return { http: RELAY_HTTP, ws: RELAY_WS }; } };
+})();
+</script>
+</body>
+</html>
