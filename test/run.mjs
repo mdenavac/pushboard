@@ -309,6 +309,81 @@ async function main() {
   check('no exception escaped the frame handler', threw === 0);
   check('forged frames left no page errors', B.errors.length === 0, B.errors.join('; ') || 'clean');
 
+  /* --- 8b. abuse resistance --------------------------------------- */
+  console.log('\n\x1b[1m8b. Abuse resistance and resource hygiene\x1b[0m');
+  {
+    // A stranger's frame means "re-handshake". Doing that per frame lets anyone
+    // who can publish to the topic vary the id, defeat dedupe, and make us spend
+    // our entire daily budget - and then earn an IP ban - from one message.
+    const spentBefore = await B.page.evaluate(() => window.__pb.S.daySpent);
+    await B.page.evaluate(() => {
+      const ws = window.__pb.S.ws;
+      for (let i = 0; i < 40; i++) {
+        ws.onmessage({ data: JSON.stringify({ event: 'message', message: JSON.stringify({
+          v: 1, typ: 'msg', id: 'ghost' + i, from: 'ghost01', to: '', iv: 'AAAAAAAAAAAAAAAA',
+          d: 'AAAAAAAAAAAAAAAAAAAAAAAA', n: 0, total: 1, t: Date.now()
+        }) }) });
+      }
+    });
+    await sleep(2500);
+    const spentAfter = await B.page.evaluate(() => window.__pb.S.daySpent);
+    const queued = await B.page.evaluate(() => window.__pb.Q.items.length);
+    check('40 frames from a stranger cannot be amplified into 40 publishes',
+      spentAfter - spentBefore <= 1 && queued <= 1, `${spentAfter - spentBefore} publish(es), ${queued} queued`);
+    check('an unauthenticated stranger is never recorded as a peer',
+      (await B.page.evaluate(() => window.__pb.S.peers.has('ghost01'))) === false);
+  }
+  {
+    // Frame bodies are not individually authenticated, so a squatted index must
+    // not be able to block a message permanently.
+    const text = 'this message survives a squatted frame slot ' + 'y'.repeat(5000);
+    await A.page.evaluate(t => { document.getElementById('compose').value = t; }, text);
+    const squat = A.page.evaluate(t => window.__pb.sendText(t), text);
+    await sleep(600);
+    await B.page.evaluate(() => {
+      const S = window.__pb.S;
+      const id = [...S.inbound.keys()][0];
+      if (!id) return;
+      const rec = S.inbound.get(id);
+      const free = rec.chunks.findIndex(c => c === undefined);
+      S.ws.onmessage({ data: JSON.stringify({ event: 'message', message: JSON.stringify({
+        v: 1, typ: 'msg', id, from: rec.from, to: S.myId, iv: rec.iv,
+        d: 'GARBAGEGARBAGEGARBAGE', n: Math.max(0, free), total: rec.total, t: Date.now()
+      }) }) });
+    });
+    await B.page.waitForFunction(t => window.__pb.S.received.some(r => r.text === t), text, { timeout: 90000 })
+      .then(() => check('a squatted frame index does not block the real message', true))
+      .catch(() => check('a squatted frame index does not block the real message', false, 'never arrived'));
+    await squat.catch(() => {});
+    await sleep(500);
+  }
+  {
+    const leaked = await B.page.evaluate(() => window.__pb.S.bufferedBytes);
+    check('inbound buffer accounting returns to zero', leaked === 0, `${leaked} bytes still counted`);
+    const timers = await B.page.evaluate(() => window.__pb.S.inbound.size);
+    check('no inbound records are left orphaned', timers === 0, `${timers} record(s)`);
+  }
+  {
+    // Three separate things can ask to reconnect. If they race, orphaned sockets
+    // stay OPEN, keep feeding the frame handler, and hold relay connections.
+    const topic = await A.page.evaluate(() => window.__pb.S.topic);
+    const start = relay.subscribers(topic);
+    for (let i = 0; i < 3; i++) {
+      await A.page.evaluate(() => {
+        try { window.__pb.S.ws.close(); } catch {}
+        document.dispatchEvent(new Event('visibilitychange'));
+        window.dispatchEvent(new Event('online'));
+      });
+      await sleep(900);
+    }
+    await sleep(3000);
+    const end = relay.subscribers(topic);
+    check('reconnect races do not leak WebSockets', end <= start,
+      `${start} socket(s) before, ${end} after three forced reconnect races`);
+    await A.page.waitForFunction(() => window.__pb.S.ws && window.__pb.S.ws.readyState === 1, null, { timeout: 30000 });
+    await Promise.all([waitPeer(A, 60000), waitPeer(B, 60000)]);
+  }
+
   /* --- 9. replay + tamper ---------------------------------------- */
   console.log('\n\x1b[1m9. Replay and tampering\x1b[0m');
   const replay = await A.page.evaluate(async () => {
@@ -468,6 +543,47 @@ async function main() {
   });
   check('an empty bucket forces a wait instead of a burst', paced);
 
+  /* --- 12c. delivery hygiene -------------------------------------- */
+  console.log('\n\x1b[1m12c. Delivery hygiene\x1b[0m');
+  {
+    // A lost ack must not be terminal. The sender retransmits identical frames,
+    // which the receiver's dedupe correctly drops - so the receiver has to be
+    // willing to acknowledge a message it has already completed.
+    let dropped = false;
+    relay.state.dropNext = body => {
+      if (dropped) return false;
+      try { if (JSON.parse(body).typ === 'ack') { dropped = true; return true; } } catch {}
+      return false;
+    };
+    const ok = await sendAndExpect(A, B, 'the acknowledgement for this gets dropped',
+      'a lost acknowledgement still resolves to Delivered', 120000);
+    relay.state.dropNext = null;
+    check('the ack really was dropped', dropped, dropped ? 'one ack swallowed' : 'never dropped one');
+    const copies = await B.page.evaluate(() =>
+      window.__pb.S.received.filter(r => r.text === 'the acknowledgement for this gets dropped').length);
+    check('and the receiver displayed it exactly once', copies === 1, `${copies} copy/copies`);
+    void ok;
+  }
+  {
+    // A paced paste can take minutes to confirm. Clearing the box on delivery
+    // must not destroy something the user typed in the meantime.
+    const sent = 'this is the text that was actually sent';
+    await A.page.evaluate(t => { document.getElementById('compose').value = t; }, sent);
+    const flight = A.page.evaluate(t => window.__pb.sendText(t), sent);
+    await sleep(300);
+    const typed = 'NEWLY TYPED, NOT YET SENT';
+    await A.page.evaluate(t => { document.getElementById('compose').value = t; }, typed);
+    const stillBusy = await A.page.evaluate(() => document.getElementById('send').disabled);
+    check('the Send button stays disabled while a send is in flight', stillBusy === true);
+    await B.page.waitForFunction(t => window.__pb.S.received.some(r => r.text === t), sent, { timeout: 90000 }).catch(() => {});
+    await flight.catch(() => {});
+    await sleep(2000);
+    const box = await A.page.evaluate(() => document.getElementById('compose').value);
+    check('text typed during a send is not silently destroyed on delivery', box === typed,
+      box === typed ? 'preserved' : `box now ${JSON.stringify(box)}`);
+    await A.page.evaluate(() => { document.getElementById('compose').value = ''; });
+  }
+
   /* --- 13b. circuit breaker --------------------------------------- */
   console.log('\n\x1b[1m13b. Circuit breaker\x1b[0m');
   // Retrying into a wall is how a rate limit becomes an IP ban. After a solid
@@ -499,6 +615,13 @@ async function main() {
       `${after - before} request(s) made`);
     const disabled = await A.page.evaluate(() => document.getElementById('send').disabled);
     check('the Send button is disabled while paused', disabled === true);
+    // A send that never left must not leave an outbox entry behind: that entry
+    // would later "resend" into the very wall the breaker is protecting us from,
+    // and would make the next real delivery report "waiting for the rest".
+    await sleep(500);
+    const stale = await A.page.evaluate(() => window.__pb.S.outbox.size);
+    check('a send that never left leaves nothing behind to retry', stale === 0,
+      `${stale} stale outbox entry/entries`);
     await A.page.evaluate(() => {
       const Q = window.__pb.Q;
       Q.openUntil = 0; Q.fails = 0; Q.throttled = false; Q.paused = 0;
@@ -506,6 +629,36 @@ async function main() {
       try { localStorage.removeItem('pushboard.pace'); } catch {}
     });
     await sendAndExpect(A, B, 'and sending works again after the pause', 'sending recovers once the breaker closes', 60000);
+  }
+  {
+    // A daily-quota 429 is not a pacing problem. Backing off and retrying is
+    // guaranteed to stay useless until midnight UTC, so the app must stop and
+    // say so rather than showing "the relay is pacing us" for hours.
+    relay.state.quotaExhausted = true;
+    const before = relay.state.published + relay.state.rejected;
+    await A.page.evaluate(() => window.__pb.sendText('this hits the daily cap'));
+    await sleep(2500);
+    const st = await A.page.evaluate(() => ({
+      openFor: Math.round((window.__pb.Q.openUntil - Date.now()) / 60000),
+      spent: window.__pb.S.daySpent,
+      note: (document.getElementById('appNote').innerText || '').trim()
+    }));
+    check('a daily-quota refusal pauses until the quota resets, not for minutes',
+      st.openFor > 10, `paused for ~${st.openFor} minutes`);
+    check('the user is told it is a daily limit, not a slowdown',
+      /daily|limit/i.test(st.note), st.note.split('\n').pop()?.slice(0, 90));
+    const spentReq = relay.state.published + relay.state.rejected - before;
+    check('it stops immediately instead of retrying into the cap', spentReq <= 2,
+      `${spentReq} request(s) before giving up`);
+    relay.state.quotaExhausted = false;
+    await A.page.evaluate(() => {
+      const Q = window.__pb.Q, S = window.__pb.S;
+      Q.openUntil = 0; Q.fails = 0; Q.throttled = false; Q.paused = 0;
+      Q.refill = 5000; Q.cap = 8; Q.tokens = 8; Q.last = Date.now();
+      S.daySpent = 0; S.outbox.clear();
+      try { localStorage.removeItem('pushboard.pace'); localStorage.removeItem('pushboard.day'); } catch {}
+    });
+    await sendAndExpect(A, B, 'back to normal after the cap is reset', 'sending resumes after the quota window', 60000);
   }
 
   /* --- 14. wipe --------------------------------------------------- */

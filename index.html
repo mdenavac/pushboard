@@ -294,6 +294,7 @@ var CAP_RECOVER_MS = 20000;
 var BREAKER_TRIP   = 12;
 var BREAKER_MS     = 300000;
 var HEALTH_MS      = 30000;
+var ERR_DAILY_QUOTA = 42908;   // "daily message quota reached" - not a pacing problem
 
 var WORDS = "acid acorn acre acts afar affix aged agent agile aging agony ahead aide aids aim ajar alarm alias alibi alien alike alive aloe aloft aloha alone amend amino ample amuse angel anger angle ankle apple april apron aqua area arena argue arise armed armor army aroma array arson art ashen ashes atlas atom attic audio avert avoid awake award awoke axis bacon badge bagel baggy baked baker balmy banjo barge barn bash basil bask batch bath baton bats blade blank blast blaze bleak blend bless blimp blink bloat blob blog blot blunt blurt blush boast boat body boil bok bolt boned boney bonus bony book booth boots boss botch both boxer breed bribe brick bride brim bring brink brisk broad broil broke brook broom brush buck bud buggy bulge bulk bully bunch bunny bunt bush bust busy buzz cable cache cadet cage cake calm cameo canal candy cane canon cape card cargo carol carry carve case cash cause cedar chain chair chant chaos charm chase cheek cheer chef chess chest chew chief chili chill chip chomp chop chow chuck chump chunk churn chute cider cinch city civic civil clad claim clamp clap clash clasp class claw clay clean clear cleat cleft clerk click cling clink clip cloak clock clone cloth cloud clump coach coast coat cod coil coke cola cold colt coma come comic comma cone cope copy coral cork cost cot couch cough cover cozy craft cramp crane crank crate crave crawl crazy creme crepe crept crib cried crisp crook crop cross crowd crown crumb crush crust cub cult cupid cure curl curry curse curve curvy cushy cut cycle dab dad daily dairy daisy dance dandy darn dart dash data date dawn deaf deal dean debit debt debug decaf decal decay deck decor decoy deed delay denim dense dent depth derby desk dial diary dice dig dill dime dimly diner dingy disco dish disk ditch ditzy dizzy dock dodge doing doll dome donor donut dose dot dove down dowry doze drab drama drank draw dress dried drift drill drive drone droop drove drown drum dry duck duct dude dug duke duo dusk dust duty dwarf dwell eagle early earth easel east eaten eats ebay ebony ebook echo edge eel eject elbow elder elf elk elm elope elude elves email emit empty emu enter entry envoy equal erase error erupt essay etch evade even evict evil evoke exact exit fable faced fact fade fall false fancy fang fax feast feed femur fence fend ferry fetal fetch fever fiber fifth fifty film filth final finch fit five flag flaky flame flap flask fled flick fling flint flip flirt float flock flop floss flyer foam foe fog foil folic folk food fool found fox foyer frail frame fray fresh fried frill frisk from front frost froth frown froze fruit gag gains gala game gap gas gave gear gecko geek gem genre gift gig gills given giver glad glass glide gloss glove glow glue goal going golf gong good gooey goofy gore gown grab grain grant grape graph grasp grass grave gravy gray green greet grew grid grief grill grip grit groom grope growl grub grunt guide gulf gulp gummy guru gush gut guy habit half halo halt happy harm hash hasty hatch hate haven hazel hazy heap heat heave hedge hefty help herbs hers hub hug hula hull human humid hump hung hunk hunt hurry hurt hush hut ice icing icon icy igloo image ion iron islam issue item ivory ivy jab jam jaws jazz jeep jelly jet jiffy job jog jolly jolt jot joy judge juice juicy july jumbo jump junky juror jury keep keg kept kick kilt king kite kitty kiwi knee knelt koala kung ladle lady lair lake lance land lapel large lash lasso last latch late lazy left legal lemon lend lens lent level lever lid life lift lilac lily limb limes line lint lion lip list lived liver lunar lunch lung lurch lure lurk lying lyric mace maker malt mama mango manor many map march mardi marry mash match mate math moan mocha moist mold mom moody mop morse most motor motto mount mouse mousy mouth move movie mower mud mug mulch mule mull mumbo mummy mural muse music musky mute nacho nag nail name nanny nap navy near neat neon nerd nest net next niece ninth nutty oak oasis oat ocean oil old olive omen onion only ooze opal open opera opt otter ouch ounce outer oval oven owl ozone pace pagan pager palm panda panic pants panty paper park party pasta patch path patio payer pecan penny pep perch perky perm pest petal petri petty photo plank plant plaza plead plot plow pluck plug plus poach pod poem poet pogo point poise poker polar polio polka polo pond pony poppy pork poser pouch pound pout power prank press print prior prism prize probe prong proof props prude prune pry pug pull pulp pulse puma punch punk pupil puppy purr purse push putt quack quake query quiet quill quilt quit quota quote rabid race rack radar radio raft rage raid rail rake rally ramp ranch range rank rant rash raven reach react ream rebel recap relax relay relic remix repay repel reply rerun reset rhyme rice rich ride rigid rigor rinse riot ripen rise risk ritzy rival river roast robe robin rock rogue roman romp rope rover royal ruby rug ruin rule runny rush rust rut sadly sage said saint salad salon salsa salt same sandy santa satin sauna saved savor sax say scale scam scan scare scarf scary scoff scold scoop scoot scope score scorn scout scowl scrap scrub scuba scuff sect sedan self send sepia serve set seven shack shade shady shaft shaky sham shape share sharp shed sheep sheet shelf shell shine shiny ship shirt shock shop shore shout shove shown showy shred shrug shun shush shut shy sift silk silly silo sip siren sixth size skate skew skid skier skies skip skirt skit sky slab slack slain slam slang slash slate slaw sled sleek sleep sleet slept slice slick slimy sling slip slit slob slot slug slum slurp slush small smash smell smile smirk smog snack snap snare snarl sneak sneer sniff snore snort snout snowy snub snuff speak speed spend spent spew spied spill spiny spoil spoke spoof spool spoon sport spot spout spray spree spur squad squat squid stack staff stage stain stall stamp stand stank stark start stash state stays steam steep stem step stew stick sting stir stock stole stomp stony stood stool stoop stop storm stout stove straw stray strut stuck stud stuff stump stung stunt suds sugar sulk surf sushi swab swan swarm sway swear sweat sweep swell swept swim swing swipe swirl swoop swore syrup tacky taco tag take tall talon tamer tank taper taps tarot tart task taste tasty taunt thank thaw theft theme thigh thing think thong thorn those throb thud thumb thump thus tiara tidal tidy tiger tile tilt tint tiny trace track trade train trait trap trash tray treat tree trek trend trial tribe trick trio trout truce truck trump trunk try tug tulip tummy turf tusk tutor tutu tux tweak tweet twice twine twins twirl twist uncle uncut undo unify union unit untie upon upper urban used user usher utter value vapor vegan venue verse vest veto vice video view viral virus visa visor vixen vocal voice void volt voter vowel wad wafer wager wages wagon wake walk wand wasp watch water wavy wheat whiff whole whoop wick widen widow width wife wifi wilt wimp wind wing wink wipe wired wiry wise wish wispy wok wolf womb wool woozy word work worry wound woven wrath wreck wrist xerox yahoo yam yard year yeast yelp yield yo-yo yodel yoga yoyo yummy zebra zero zesty zippy zone zoom".split(" ");
 
@@ -408,6 +409,8 @@ var S = {
   received: [],
   phraseWords: 6, remember: true,
   dayKey: "", daySpent: 0, probing: false,
+  strangers: new Map(), lastStrangerHello: 0, done: new Map(),
+  sending: false, reconnectTimer: null, starting: false, timers: [],
   diagWaiters: new Map()
 };
 
@@ -508,6 +511,33 @@ function tripBreaker() {
 }
 function breakerOpen() { return Q.openUntil > Date.now(); }
 /*
+ * A 429 for the daily quota is a different animal from a 429 for request rate.
+ * Backing off and retrying is not merely useless, it is guaranteed to stay
+ * useless until the quota resets at midnight UTC - so the honest thing is to
+ * stop until then and say exactly that, rather than showing "the relay is
+ * pacing us" for the next several hours.
+ */
+function pausedReason() {
+  if (S.daySpent >= DAY_LIMIT) {
+    return "This network has used up the relay's " + DAY_LIMIT + " messages for today. " +
+      "Sending resumes at midnight UTC. Your text is safe in the box.";
+  }
+  return "Sending is paused for " + Math.ceil((Q.openUntil - Date.now()) / 60000) +
+    " more minute(s) — the relay is refusing this network. Your text is safe in the box.";
+}
+function onQuotaExhausted() {
+  var reset = new Date();
+  reset.setUTCHours(24, 0, 0, 0);
+  Q.openUntil = reset.getTime();
+  S.daySpent = Math.max(S.daySpent, DAY_LIMIT);
+  Q.items.forEach(function (j) { if (j.meta.group) j.meta.group.aborted = true; });
+  renderThrottle();
+  note("appNote", "err",
+    "This network has used up the relay's daily message limit (" + DAY_LIMIT + "). " +
+    "Sending will work again after " + reset.toUTCString().replace(/ GMT$/, " UTC") +
+    ". Receiving is unaffected, and nothing you typed is lost.");
+}
+/*
  * GET /v1/health is the one endpoint ntfy does NOT put behind its rate limiter
  * (server.go routes it without a limitRequests wrapper), so we can ask "are you
  * reachable yet?" as often as we like without spending any of the budget that
@@ -549,7 +579,7 @@ async function pump() {
       if (tokensNow() < 1) { await sleep(Math.ceil((1 - Q.tokens) * Q.refill)); continue; }
       Q.tokens -= 1;
 
-      var ok = false, status = 0, err = null;
+      var ok = false, status = 0, err = null, code = 0;
       try {
         /*
           * cache/firebase go in the QUERY STRING, not in headers, and we set no
@@ -570,8 +600,15 @@ async function pump() {
         });
         status = res.status;
         ok = res.ok;
-        try { await res.text(); } catch (e) {}
+        // The relay distinguishes its refusals by code in the body, and the
+        // difference matters enormously: one means "slow down", the other means
+        // "come back tomorrow". CORS is fully permissive here, so we can read it.
+        try {
+          var body = await res.text();
+          if (!ok && body) { try { code = (JSON.parse(body) || {}).code | 0; } catch (e2) {} }
+        } catch (e) {}
       } catch (e) { err = e; }
+      if (code === ERR_DAILY_QUOTA) { onQuotaExhausted(); }
 
       spendDay(1);
       if (ok) {
@@ -673,6 +710,25 @@ async function deriveSession(peerPubU8, peerAlg) {
   return aesKey(raw);
 }
 
+/*
+ * A frame from someone we have no key for means "re-handshake". Doing that
+ * per frame is an amplifier: anyone able to publish to the topic can vary the
+ * message id to defeat dedupe and make us publish once per frame - hundreds of
+ * requests from one hostile message, which is both our whole daily budget and
+ * a fast route to an IP ban. So a stranger buys at most one hello per window,
+ * and unknown senders cannot accumulate: they are only ever remembered once a
+ * handshake actually succeeds.
+ */
+function rehandshake(from) {
+  var now = Date.now();
+  if (now - S.lastStrangerHello < HELLO_ON_FOCUS) return;
+  if (S.strangers.size > 32) S.strangers.clear();
+  var last = S.strangers.get(from) || 0;
+  if (now - last < HELLO_ON_FOCUS) return;
+  S.strangers.set(from, now);
+  S.lastStrangerHello = now;
+  sendHello();
+}
 async function sendHello() {
   if (!S.hsKey || !S.myPubB64) return;
   S.lastHelloAt = Date.now();
@@ -712,8 +768,22 @@ async function onHello(env, plain) {
 }
 
 /* ---------------------------- transport ---------------------------- */
+/*
+ * Exactly one socket, always. Nothing used to close the previous one, and three
+ * separate things can ask to reconnect - the close handler's timer, the
+ * visibility handler and the online handler - so a flaky link left a trail of
+ * orphaned but still-OPEN sockets, each feeding handleWire and each holding one
+ * of the relay's per-visitor connections, while the page believed it had one.
+ * On a tab meant to stay open all day that accumulates without bound.
+ */
 function wsConnect() {
   if (!S.topic || !S.wantOpen) return;
+  if (S.reconnectTimer) { clearTimeout(S.reconnectTimer); S.reconnectTimer = null; }
+  if (S.ws) {
+    var old = S.ws;
+    S.ws = null;
+    try { old.onopen = old.onmessage = old.onclose = old.onerror = null; old.close(); } catch (e) {}
+  }
   setConn("connecting", "connecting…");
   var ws;
   try { ws = new WebSocket(RELAY_WS + "/" + S.topic + "/ws"); }
@@ -735,13 +805,17 @@ function wsConnect() {
   ws.onerror = function () { try { ws.close(); } catch (e) {} };
 }
 function scheduleReconnect() {
-  if (!S.wantOpen) return;
+  if (!S.wantOpen || S.reconnectTimer) return;   // one pending attempt, never a pile
   var wait = Math.min(20000, S.backoff) + Math.floor(Math.random() * 600);
   S.backoff = Math.min(20000, S.backoff * 2);
-  setTimeout(function () { if (S.wantOpen) wsConnect(); }, wait);
+  S.reconnectTimer = setTimeout(function () {
+    S.reconnectTimer = null;
+    if (S.wantOpen) wsConnect();
+  }, wait);
 }
 function wsClose() {
   S.wantOpen = false;
+  if (S.reconnectTimer) { clearTimeout(S.reconnectTimer); S.reconnectTimer = null; }
   if (S.ws) { try { S.ws.onclose = null; S.ws.close(); } catch (e) {} S.ws = null; }
   setConn("off", "disconnected");
 }
@@ -780,8 +854,9 @@ async function handleWire(raw) {
   }
 
   var peer = S.peers.get(env.from);
-  if (!peer || !peer.key) { sendHello(); return; }   // unknown peer: re-handshake rather than guess
+  if (!peer || !peer.key) { rehandshake(env.from); return; }
 
+  if (env.typ === "msg" && S.done.has(env.id)) return sendAck(env.id, env.from, peer);
   if (env.typ === "ack")  return onAck(env, peer);
   if (env.typ === "need") return onNeed(env, peer);
   if (env.typ === "msg")  return onChunk(env, peer);
@@ -794,13 +869,32 @@ function onChunk(env, peer) {
 
   var rec = S.inbound.get(env.id);
   if (!rec) {
-    rec = { chunks: new Array(total), got: 0, total: total, iv: env.iv, from: env.from, timer: null, needs: 0, bytes: 0 };
+    rec = { chunks: new Array(total), got: 0, total: total, iv: env.iv, from: env.from, timer: null, needs: 0, bytes: 0, alts: 0 };
     S.inbound.set(env.id, rec);
   }
   if (rec.total !== total || rec.from !== env.from) return;
-  if (rec.chunks[n] !== undefined) return;                    // first writer wins; ignore injected dupes
+  if (rec.chunks[n] !== undefined) {
+    /*
+     * Frame bodies are not individually authenticated - only the reassembled
+     * whole is - so anyone publishing to the topic could race a garbage frame
+     * into a slot. First-writer-wins would then make the slot look filled, so
+     * repair would never ask for it and the real message could never complete.
+     * A duplicate index is therefore treated as evidence of interference: keep
+     * the alternative and let repair sort it out.
+     */
+    if (rec.chunks[n] !== env.d && rec.alts < MAX_CHUNKS) {
+      rec.alts++;
+      S.bufferedBytes -= rec.bytes; if (S.bufferedBytes < 0) S.bufferedBytes = 0;
+      if (rec.timer) clearTimeout(rec.timer);
+      rec.chunks = new Array(total); rec.got = 0; rec.bytes = 0;
+      rec.chunks[n] = env.d; rec.got = 1; rec.bytes = env.d.length;
+      S.bufferedBytes += env.d.length;
+      rec.timer = setTimeout(function () { requestRepair(env.id, rec, peer); }, NEED_IDLE_MS);
+    }
+    return;
+  }
 
-  if (S.bufferedBytes + env.d.length > MAX_BUFFER) { S.inbound.delete(env.id); return; }
+  if (S.bufferedBytes + env.d.length > MAX_BUFFER) { dropInbound(env.id, rec); return; }
   rec.chunks[n] = env.d; rec.got++; rec.bytes += env.d.length; S.bufferedBytes += env.d.length;
 
   if (rec.timer) clearTimeout(rec.timer);
@@ -850,11 +944,31 @@ async function finishInbound(id, rec, peer) {
     var text = td.decode(await gunzip(unpad(plain)));
     addReceived(text);
 
-    var aid = randId(12);
-    var f = await sealFrame("ack", rec.from, peer.key, te.encode(JSON.stringify({ ref: id })), aid, 1);
-    enqueue(envelope({ typ: "ack", id: aid, to: rec.from, n: 0, total: 1, iv: f.iv, d: f.d }), null, CONTROL);
+    rememberDone(id);
+    await sendAck(id, rec.from, peer);
   } catch (e) {
     note("appNote", "err", "A message failed to decrypt and was discarded.");
+  }
+}
+async function sendAck(ref, to, peer) {
+  var aid = randId(12);
+  var f = await sealFrame("ack", to, peer.key, te.encode(JSON.stringify({ ref: ref })), aid, 1);
+  enqueue(envelope({ typ: "ack", id: aid, to: to, n: 0, total: 1, iv: f.iv, d: f.d }), null, CONTROL);
+}
+/*
+ * The likeliest reason an ack never arrives is not packet loss but our own
+ * pacing: publishing it is best-effort, so a full bucket or an open breaker can
+ * swallow it. The sender then retransmits the identical frames - which our
+ * dedupe correctly drops - and without this the message could never be
+ * confirmed at all, leaving the user to send it a second time. So remember what
+ * we have completed and re-acknowledge on sight.
+ */
+function rememberDone(id) {
+  S.done.set(id, Date.now());
+  if (S.done.size > 64) {
+    var oldest = null, t = Infinity;
+    S.done.forEach(function (v, k) { if (v < t) { t = v; oldest = k; } });
+    if (oldest !== null) S.done.delete(oldest);
   }
 }
 
@@ -866,10 +980,13 @@ async function onAck(env, peer) {
   if (!out) return;
   if (out.timer) clearTimeout(out.timer);
   S.outbox.delete(info.ref);
-  if (S.outbox.size === 0) {                 // every peer has it, so the box can be cleared
+  if (S.outbox.size === 0) {
     setSendStatus("ok", "Delivered — the other machine has it.");
-    $("compose").value = "";
-    updateComposeInfo();
+    // Only clear the box if it still holds the text that was just delivered. A
+    // paced paste can take minutes to confirm, and the user may well have typed
+    // the next thing meanwhile; silently deleting it would break the promise
+    // this app makes everywhere else that your text is never lost.
+    if ($("compose").value === out.text) { $("compose").value = ""; updateComposeInfo(); }
   } else {
     setSendStatus("info", "Delivered to one machine, waiting for the rest…");
   }
@@ -904,11 +1021,7 @@ function nudgePeer() {
 }
 
 async function sendText(text) {
-  if (breakerOpen()) {
-    setSendStatus("err", "Sending is paused for " + Math.ceil((Q.openUntil - Date.now()) / 60000) +
-      " more minute(s) — the relay is refusing this network. Your text is safe in the box.");
-    return;
-  }
+  if (breakerOpen()) { setSendStatus("err", pausedReason()); return; }
   var peers = onlinePeers();
   if (!peers.length) { setSendStatus("err", "No peer online — nothing was sent."); return; }
 
@@ -921,7 +1034,7 @@ async function sendText(text) {
   var total = Math.max(1, Math.ceil(b64Chars / CHUNK_CHARS));
   if (total > MAX_CHUNKS) { setSendStatus("err", "That is too large to send in one go."); return; }
 
-  var group = { failed: 0, sentOk: 0, done: 0, total: total * peers.length, aborted: false };
+  var group = { failed: 0, sentOk: 0, done: 0, total: total * peers.length, aborted: false, text: text };
   if (total > 1) setSendStatus("info", "Sending 0/" + group.total + "… (large pastes are paced to stay inside the relay's limit)");
   var ids = [];
 
@@ -931,8 +1044,7 @@ async function sendText(text) {
 
   if (!group.sentOk && group.failed) {
     ids.forEach(function (i) { var o = S.outbox.get(i); if (o && o.timer) clearTimeout(o.timer); S.outbox.delete(i); });
-    setSendStatus("err", breakerOpen()
-      ? "Sending paused — the relay is refusing this network. Your text is still here."
+    setSendStatus("err", breakerOpen() ? pausedReason()
       : "Could not reach the relay — " + group.failed + " part(s) rejected. Your text is still here; press Send to try again.");
   } else if (group.failed) {
     setSendStatus("warn", "Sent, but " + group.failed + " part(s) were rejected. Waiting for confirmation…");
@@ -953,7 +1065,7 @@ async function sendToPeer(to, packed, total, group, ids) {
     frames.push(envelope({ typ: "msg", id: id, to: to, n: i, total: total, iv: sealed.iv, d: payload.substr(i * CHUNK_CHARS, CHUNK_CHARS) }));
   }
 
-  var out = { frames: frames, to: to, timer: null, attempt: 1, total: total };
+  var out = { frames: frames, to: to, timer: null, attempt: 1, total: total, text: group.text };
   S.outbox.set(id, out);
 
   var results = await Promise.all(frames.map(function (f) {
@@ -972,6 +1084,20 @@ async function sendToPeer(to, packed, total, group, ids) {
 
   var bad = results.filter(function (r) { return !r.ok; }).length;
   if (bad) group.failed += bad; else group.sentOk++;
+  if (bad === frames.length) {
+    /*
+     * Not one frame reached the relay, so there is nothing to be acknowledged.
+     * Arming the timer anyway meant a message that never left would later
+     * announce "no confirmation yet - resending" and re-queue every frame:
+     * budget spent on a send that already failed, and - when the cause was the
+     * breaker being open - exactly the retry-into-a-wall the breaker exists to
+     * prevent. The stale outbox entry also lingered forever, which made the
+     * next genuine delivery report "waiting for the rest".
+     */
+    if (out.timer) clearTimeout(out.timer);
+    S.outbox.delete(id);
+    return;
+  }
   armAckTimer(id, out);
 }
 
@@ -1009,7 +1135,10 @@ function renderThrottle() {
   var d = $("connDot");
   var live = S.ws && S.ws.readyState === 1;
   if (breakerOpen()) {
-    el.textContent = live ? "receiving only · sending paused" : "sending paused";
+    var quota = S.daySpent >= DAY_LIMIT;
+    el.textContent = quota
+      ? (live ? "receiving only · daily limit reached" : "daily limit reached")
+      : (live ? "receiving only · sending paused" : "sending paused");
     d.className = "dot err";
   } else if (Q.throttled && live) {
     el.textContent = "connected · relay pacing us";
@@ -1042,13 +1171,20 @@ function setSendStatus(kind, text) {
   note("sendStatus", kind === "info" ? "" : kind, text);
   if (kind === "ok" || kind === "err") setSendBusy(false);
 }
+/*
+ * Busy has to live in S. When it lived only in the DOM's disabled property,
+ * any of the several callers of updateSendEnabled() - including a 5s interval -
+ * would recompute it from canSend() and re-enable the button mid-flight, so a
+ * second click resent the same paste and delivered it twice.
+ */
 function setSendBusy(b) {
-  $("send").disabled = b || !canSend();
+  S.sending = b;
   $("send").textContent = b ? "Sending…" : "Send";
-  if (b) $("send").disabled = true;
+  updateSendEnabled();
 }
 function canSend() {
-  return S.wsState === "ready" && !breakerOpen() && onlinePeers().length > 0 && $("compose").value.length > 0;
+  return S.wsState === "ready" && !S.sending && !breakerOpen() &&
+         onlinePeers().length > 0 && $("compose").value.length > 0;
 }
 function updateSendEnabled() {
   var btn = $("send");
@@ -1137,6 +1273,13 @@ function currentPhrase() {
 }
 
 async function startSession(phrase) {
+  // Enter auto-repeat on the phrase field used to run this several times over,
+  // each one starting another socket and another pair of intervals.
+  if (S.starting || S.wantOpen) return;
+  S.starting = true;
+  try { await startSessionInner(phrase); } finally { S.starting = false; }
+}
+async function startSessionInner(phrase) {
   var norm = normalisePhrase(phrase);
   var words = norm.split(" ").filter(Boolean);
   if (words.length < 4) { note("setupNote", "err", "Use at least four words — six is the default for a reason."); return; }
@@ -1166,11 +1309,13 @@ async function startSession(phrase) {
   S.wantOpen = true;
   wsConnect();
 
-  setInterval(renderPeer, 5000);
-  setInterval(async function () {
+  if (S.timers.length) { S.timers.forEach(clearInterval); S.timers.length = 0; }
+  S.timers.push(setInterval(renderPeer, 5000));
+  S.timers.push(setInterval(async function () {
     if (!Q.openUntil || breakerOpen()) return;
     // Cooling period is over. Confirm with the free health endpoint before
     // resuming, so we never walk straight back into a ban that is still active.
+    if (S.daySpent >= DAY_LIMIT && new Date().toISOString().slice(0, 10) === S.dayKey) return;
     if (await relayHealthy()) {
       Q.openUntil = 0; Q.fails = 0; Q.tokens = 1; Q.last = Date.now();
       note("appNote", "ok", "The relay is reachable again — sending has resumed.");
@@ -1180,7 +1325,7 @@ async function startSession(phrase) {
         Math.round(BREAKER_MS / 60000) + " minutes. Receiving is unaffected.");
     }
     renderThrottle();
-  }, HEALTH_MS);
+  }, HEALTH_MS));
   $("compose").focus();
 }
 
@@ -1192,9 +1337,15 @@ function wipe() {
     localStorage.removeItem("pushboard.day");
   } catch (e) {}
   S.master = null; S.topic = null; S.hsKey = null; S.kp = null; S.myPub = null; S.myPubB64 = "";
-  S.peers.clear(); S.inbound.clear(); S.outbox.clear(); S.received = [];
+  S.peers.clear(); S.inbound.forEach(function (r) { if (r.timer) clearTimeout(r.timer); });
+  S.inbound.clear();
+  S.outbox.forEach(function (o) { if (o.timer) clearTimeout(o.timer); });
+  S.outbox.clear(); S.received = [];
   S.seen.clear(); S.seenQ = []; S.bufferedBytes = 0;
-  Q.items.length = 0;
+  S.strangers.clear(); S.done.clear(); S.diagWaiters.clear();
+  S.timers.forEach(clearInterval); S.timers.length = 0;
+  S.sending = false; S.daySpent = 0;
+  Q.items.length = 0; Q.openUntil = 0; Q.fails = 0;
   $("compose").value = "";
   location.reload();
 }
@@ -1348,7 +1499,7 @@ function doSend() {
   var v = $("compose").value;
   if (!v) return;
   if (v.length > MAX_INPUT) { setSendStatus("err", "Too long. Trim it below " + MAX_INPUT.toLocaleString() + " characters."); return; }
-  if (breakerOpen()) { setSendStatus("err", "Sending is paused — the relay is refusing this network."); return; }
+  if (breakerOpen()) { setSendStatus("err", pausedReason()); return; }
   if (!onlinePeers().length) { setSendStatus("err", "The other machine is not connected yet."); return; }
   setSendBusy(true);
   sendText(v).catch(function (e) { setSendStatus("err", "Send failed: " + e.message); });

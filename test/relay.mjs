@@ -72,6 +72,8 @@ export function startRelay() {
     blocked: false,
     /** reject the next N requests with 429, then behave */
     throttleFor: 0,
+    /** reject with 42908 (daily quota) rather than 42901 (request rate) */
+    quotaExhausted: false,
     /** drop the n-th delivery of a matching predicate before it reaches subscribers */
     dropNext: null,
     /** every published body, for assertions about what actually left the browser */
@@ -121,6 +123,12 @@ export function startRelay() {
     let body = '';
     req.on('data', c => { body += c; });
     req.on('end', () => {
+      if (state.quotaExhausted) {
+        state.rejected++;
+        res.writeHead(429, { ...cors, 'content-type': 'application/json' });
+        res.end(JSON.stringify({ code: 42908, http: 429, error: 'limit reached: daily message quota reached' }));
+        return;
+      }
       if (refuse()) {
         res.writeHead(429, { ...cors, 'content-type': 'application/json' });
         res.end(JSON.stringify({ code: 42901, http: 429, error: 'limit reached: too many requests' }));
