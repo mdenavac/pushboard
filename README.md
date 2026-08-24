@@ -20,6 +20,10 @@ redirection simply is not wired up.
 5. Type or paste, press **Send** (or `⌘/Ctrl + Enter`). It appears on the other side with a
    **Copy** button.
 
+The version is shown next to the title, in the footer and in the browser tab, so when the two
+machines are running different copies — one saved locally, one just reloaded from the web —
+you can tell at a glance which build you are actually testing.
+
 Pushboard never touches your clipboard on its own. Receiving shows the text; copying it is
 always your explicit click.
 
@@ -28,27 +32,45 @@ always your explicit click.
 ## How the data actually transits
 
 Nothing is peer-to-peer, and GitHub is never in the data path. Both machines make *outbound*
-HTTPS connections to a public relay ([ntfy.sh](https://ntfy.sh)) on port 443 — which is
-exactly why this works through corporate NAT, firewalls and VDI: neither side ever has to
-accept an inbound connection.
+HTTPS connections to public [ntfy](https://ntfy.sh) relays on port 443 — which is exactly
+why this works through corporate NAT, firewalls and VDI: neither side ever has to accept an
+inbound connection.
 
 ```
-   MACHINE A                        ntfy.sh                     MACHINE B
-       │                               │                            │
-       │  1. HTTPS POST /<topic>       │                            │
-       │     Cache: no  Firebase: no   │                            │
-       ├──────────────────────────────>│                            │
-       │                               │  2. in-memory fan-out      │
-       │                               │     (nothing persisted)    │
-       │                               ├───────────────────────────>│
-       │                               │   over B's open WebSocket  │
-       │<──────────────────────────────┼────────────────────────────┤
-       │  3. ack — same path, reversed                              │
+   MACHINE A                       RELAYS                       MACHINE B
+       │                    ntfy.sh ─┬─ envs.net ─┬─ …               │
+       │  1. HTTPS POST /<topic>     │            │                  │
+       │     to ONE relay            │            │                  │
+       ├────────────────────────────>│            │                  │
+       │                             │ 2. in-memory fan-out          │
+       │                             │    (nothing persisted)        │
+       │                             ├──────────────────────────────>│
+       │                             │  B is subscribed to ALL of    │
+       │                             │  them, so it does not matter  │
+       │<────────────────────────────┼──────────────────────────────┤│
+       │  3. ack — same way back, possibly via a different relay      │
 ```
 
 **Outbound is an HTTP POST, inbound is a WebSocket.** Each machine holds one long-lived
-socket for receiving and fires short POSTs to send. Both sit on the same topic; a random
-per-tab device id sorts out direction and suppresses your own echo.
+socket **per relay** for receiving, and fires short POSTs at **one** relay to send. Both sit
+on the same topic; a random per-tab device id sorts out direction and suppresses your own
+echo.
+
+### Why several relays
+
+A relay is the only thing here that can refuse you, and the refusals are per relay and per
+IP address: a daily quota, a rate limit, a corporate proxy that blocks one host, an operator
+having a bad day. So Pushboard publishes to one relay but **subscribes to all of them**.
+
+That single asymmetry is what makes failover need no coordination. Each machine can move to
+a different relay for its own reasons, at its own moment, and the two still meet — because
+the other side is already listening everywhere. There is no agreement to reach, no setting
+to keep in sync, and no way to end up on separate islands. After three refusals in a row
+Pushboard parks that relay and continues on the next one, and tells you it did.
+
+The relays are untrusted by design, so this costs nothing in security: every one of them
+sees the same ciphertext, and a relay you have never published to learns only that some IP
+subscribed to a random-looking string.
 
 The relay is a dead drop. The `Cache: no` header means it fans each message out in memory to
 whoever is subscribed *right now* and writes nothing to disk. Verified: re-reading the topic
@@ -63,7 +85,7 @@ One paste, end to end:
 | pad to a 256-byte boundary | blurs the true length |
 | AES-256-GCM, random 96-bit IV, authenticated headers | ciphertext |
 | base64url, sliced into ≤3800-char frames | 1 frame |
-| POST per frame → relay → peer's WebSocket | ~200 ms first hop |
+| POST per frame → relay → peer's WebSocket | ~80–200 ms first hop |
 | reassemble, decrypt, gunzip, display | byte-identical |
 | authenticated `ack` returns | sender shows **Delivered** |
 
@@ -98,10 +120,11 @@ dropped silently.
 
 | Position | What they get |
 | --- | --- |
-| Your ISP, or anyone on the wire | A TLS connection to ntfy.sh. Nothing else |
+| Your ISP, or anyone on the wire | A TLS connection to a relay. Nothing else |
 | A corporate TLS-intercepting proxy, on the **data** path | The topic, message sizes and timing. **Not your text** — that is a second, independent layer of AES-256-GCM. It cannot forge frames either |
 | The same proxy, on the **code** path | **Total compromise, if you loaded the page over the web.** See below |
-| The relay operator | Ciphertext, topic, sizes, timing, both IP addresses |
+| The relay operator you are publishing through | Ciphertext, topic, sizes, timing, both IP addresses |
+| The other relay operators | That an IP subscribed to a random-looking topic. No messages, since you never publish there |
 | GitHub | That you fetched an HTML file once. Never any message content |
 | Someone who guesses your topic | Frames they cannot read or forge, which you drop |
 
@@ -170,8 +193,9 @@ auditable file.
 * `localStorage` holds the phrase in clear text if you ask it to remember.
 * All repositories published under `mdenavac.github.io` share one origin, so another page
   there could read that storage. Another reason to prefer the local copy.
-* ntfy.sh is a free public service with no SLA. The relay is a single constant at the top of
-  the script; self-hosting ntfy is a drop-in replacement and removes the rate limit too.
+* The relays are free public services with no SLA, several of them run by volunteers. That
+  is why there are five and why Pushboard moves between them automatically; self-hosting
+  ntfy is a drop-in addition and removes the rate limit too.
 * Pushboard is deliberately built for **one person with two machines**. It is not a group
   chat and has no multi-user access control beyond the shared phrase.
 
@@ -179,9 +203,10 @@ auditable file.
 
 ## Why it is paced
 
-Publishing is rate-limited per IP address, and that — not the network — is the dominant
-failure mode. The relay's published limits are specific, and Pushboard is built to them
-rather than to guesses:
+Publishing is rate-limited per IP address **per relay**, and that — not the network — is the
+dominant failure mode. The limits are specific and published, and Pushboard is built to them
+rather than to guesses. The figures below are ntfy.sh's; other relays are self-hosted ntfy
+and are generally more relaxed, which is a further reason to have them:
 
 | Limit | Value | What Pushboard does about it |
 | --- | --- | --- |
@@ -189,7 +214,7 @@ rather than to guesses:
 | Replenish | 1 request per 5 s | Never sends faster than 1 per 5 s, ever |
 | **Daily messages** | **250 per IP** | No periodic heartbeat at all; a day of normal use costs a few dozen |
 | Message size | 4096 bytes | Frames capped at 3800; larger bodies would silently become *stored* attachments and break transience |
-| Abuse | fail2ban, **1 h ban, up to 4 h** | A circuit breaker stops after 12 straight refusals |
+| Abuse | fail2ban, **1 h ban, up to 4 h** | Moves relay after 3 straight refusals; a circuit breaker stops everything after 12 |
 
 Three of these shaped the design in ways that are not obvious:
 
@@ -215,21 +240,29 @@ response to read. Pushback is therefore treated as a signal to *stop*, not to tr
   per-frame backoff *on top of* an already-widening bucket multiplies the two and stalls a
   send for minutes. After pushback Pushboard waits exactly one refill interval — "until the
   relay has replenished a token for us".
-* **A circuit breaker.** Twelve consecutive refusals means a wall, not a bump. Sending stops
-  for five minutes, the Send button greys out, and you are told plainly — rather than the
-  app quietly digging itself into a four-hour ban.
+* **Move, don't insist.** A refusal is a fact about one relay, not about the world. Three in
+  a row parks that relay for a minute and the same frame is retried immediately on the next
+  one. A daily quota parks it until midnight UTC, since retrying before then cannot succeed.
+  Failover has to be quicker than the breaker or it never happens — a frame gives up after a
+  fixed number of attempts, and an early version retired the relay so slowly that sends died
+  on a dead host while a working one sat unused.
+* **A circuit breaker, for when there is nowhere left to go.** Twelve consecutive refusals
+  with every relay already parked means a wall, not a bump. Sending stops for five minutes,
+  the Send button greys out, and you are told plainly — rather than the app quietly digging
+  itself into a four-hour ban.
 * **Recovery is measured, not guessed.** `GET /v1/health` is the one endpoint the relay does
   *not* rate-limit, so Pushboard uses it to ask "am I welcome yet?" for free before resuming.
-* **The daily spend is counted** and shown in diagnostics, with a warning at 200, because a
-  silent cliff at message 250 is a much worse failure than a warning at 200.
+* **The daily spend is counted per relay** and shown in diagnostics, because a silent cliff
+  at message 250 is a much worse failure than moving to the next relay at 250.
 
 The rest follows from the same arithmetic:
 
 * **Compression is load-bearing, not an optimisation.** Fewer frames means fewer requests.
   78 KB of logs compresses to four frames.
-* **The send rate is learned, not assumed.** Pushback halves the burst window and slows the
-  rate; a clean run gradually speeds it back up. The result is stored, so a machine behind a
-  busy corporate NAT settles on a pace that works there.
+* **The send rate is learned per relay, not assumed.** Pushback halves the burst window and
+  slows the rate; a clean run gradually speeds it back up. The result is stored per host, so
+  a machine behind a busy corporate NAT settles on a pace that works there — and what one
+  relay taught us is not held against the next.
 * **Control frames overtake bulk ones.** Otherwise a large paste would delay a greeting, the
   peer would look offline mid-transfer, and the send would abort for no reason.
 * **Delivery is confirmed, never assumed.** The receiver acknowledges; missing frames are
@@ -240,33 +273,36 @@ A one-frame message is instant. A large paste is visibly paced, and says so.
 
 ### If sending stops working
 
-The relay's limits are per **IP address**, and everything behind one office NAT shares them.
-Pushboard names the cause rather than showing a generic error, and diagnostics has a *Relay
-reachable* row:
+Every limit is per **IP address per relay**, and everything behind one office NAT shares
+them. Most of the time you will never see this, because Pushboard moves to another relay by
+itself and says which one it is using. When it cannot, it names the cause rather than showing
+a generic error, and diagnostics lists every relay with its own state and daily spend:
 
 | What you see | What it means | What to do |
 | --- | --- | --- |
-| *the relay is pacing us* | Request rate exceeded. Normal on a big paste. | Nothing; it self-corrects. |
-| *sending paused, N minutes* | Twelve refusals in a row — the breaker tripped. | Wait; it re-checks by itself. |
-| *daily limit reached* | This network used its 250 messages for today. | Wait for midnight UTC, or use a different network — a phone hotspot has its own IP and works immediately. |
-| *relay not reachable* | The IP is fail2ban'd at the network level. | 1 hour, up to 4 for repeats. Nothing else clears it. |
+| *switched to `<host>`* | One relay refused us; the message went via another. | Nothing. This is the system working. |
+| *relay pacing us* | Request rate exceeded. Normal on a big paste. | Nothing; it self-corrects. |
+| *sending paused, N minutes* | **Every** relay is refusing this network. | Wait; it re-checks each one by itself, for free. |
+| *daily limit reached* | Every relay's daily allowance is used up from this network. | Wait for midnight UTC, or use a different network — a phone hotspot has its own IP and works immediately. |
 
-Receiving is unaffected by all of these — only publishing is metered.
+Receiving is unaffected by all of these — only publishing is metered, and you stay
+subscribed to every relay throughout.
 
-### If the relay is unreachable
+### If none of the relays work
 
-There is no officially documented public alternative to `ntfy.sh`. If it is down, or your
-network has been banned, the documented fallback is to run your own — the relay is
-untrusted by design, so this changes nothing about the security model:
+The built-in list is five independent public ntfy servers, so all five failing at once
+almost certainly means the network, not the relays. If your network blocks them all, run
+your own — the relay is untrusted by design, so this changes nothing about the security
+model:
 
 ```bash
 docker run -p 80:80 -it binwiederhier/ntfy serve
 ```
 
-Then edit **two lines** in `index.html`: the `RELAY_HTTP` / `RELAY_WS` constants, and the
-`connect-src` list in the CSP `<meta>` tag at the top. Both must change — the CSP pin is
-what stops an injected script from sending your text somewhere else, so it is deliberately
-not configurable at runtime.
+Then edit **two places** in `index.html`: add an entry to the `RELAYS` array near the top of
+the script, and add the same host to the `connect-src` list in the CSP `<meta>` tag. Both
+must change — the CSP pin is what stops an injected script from sending your text somewhere
+else, so it is deliberately not configurable at runtime.
 
 ---
 

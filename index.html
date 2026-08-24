@@ -3,7 +3,7 @@
 <head>
 <meta charset="utf-8">
 <meta name="viewport" content="width=device-width,initial-scale=1">
-<meta http-equiv="Content-Security-Policy" content="default-src 'none'; script-src 'unsafe-inline'; style-src 'unsafe-inline'; connect-src 'self' https://ntfy.sh wss://ntfy.sh http://127.0.0.1:* ws://127.0.0.1:* http://localhost:* ws://localhost:*; img-src data:; base-uri 'none'; form-action 'none'">
+<meta http-equiv="Content-Security-Policy" content="default-src 'none'; script-src 'unsafe-inline'; style-src 'unsafe-inline'; connect-src 'self' https://ntfy.sh wss://ntfy.sh https://ntfy.envs.net wss://ntfy.envs.net https://ntfy.adminforge.de wss://ntfy.adminforge.de https://ntfy.mzte.de wss://ntfy.mzte.de https://ntfy.hostux.net wss://ntfy.hostux.net http://127.0.0.1:* ws://127.0.0.1:* http://localhost:* ws://localhost:*; img-src data:; base-uri 'none'; form-action 'none'">
 <meta name="referrer" content="no-referrer">
 <meta name="robots" content="noindex,nofollow">
 <title>Pushboard</title>
@@ -101,7 +101,7 @@ a{color:var(--accent)}
 <main>
   <header>
     <span class="logo" aria-hidden="true"></span>
-    <h1>Pushboard</h1>
+    <h1>Pushboard <span class="mono small" id="verBadge" style="opacity:.55;font-weight:400"></span></h1>
     <span class="grow"></span>
     <span class="badge" id="modeBadge" title="Where this page was loaded from"><span class="dot" id="modeDot"></span><span id="modeText">…</span></span>
   </header>
@@ -190,7 +190,7 @@ a{color:var(--accent)}
   </section>
 
   <p class="small" style="text-align:center;margin-top:22px">
-    End-to-end encrypted · nothing stored on any server · <span id="srcHash" class="mono"></span>
+    End-to-end encrypted · nothing stored on any server · <span id="verFoot" class="mono"></span><span id="srcHash" class="mono"></span>
   </p>
 </main>
 
@@ -206,25 +206,60 @@ a{color:var(--accent)}
  * nothing and could not read it if it did.
  * ------------------------------------------------------------------ */
 
-/* ---------------------------- config ------------------------------ */
-var RELAY_HTTP = "https://ntfy.sh";
-var RELAY_WS   = "wss://ntfy.sh";
+/* ---------------------------- config ------------------------------ *
+ * More than one relay, because a relay is the single thing here that can
+ * refuse us. Each is an independent ntfy server run by different people, so
+ * each has its own rate limit, its own daily budget and its own uptime.
+ *
+ * The rule that makes failover work without any coordination: we PUBLISH to
+ * one relay but SUBSCRIBE to all of them. Each machine can therefore pick a
+ * different relay - because it got throttled, or because a proxy blocks that
+ * host - and the two still meet, since the other side is already listening
+ * everywhere. No agreement, no negotiation, no way to end up on separate
+ * islands. Everything crossing any of them is the same ciphertext, so a relay
+ * we have never used learns nothing beyond an IP subscribing to a random
+ * string.
+ */
+function mkRelay(http, ws) {
+  return { http: http, ws: ws, host: http.replace(/^https?:\/\//, ""),
+           sock: null, backoff: 1000, timer: null,
+           dayKey: "", daySpent: 0, openUntil: 0, quota: false, fails: 0 };
+}
+var RELAYS = [
+  mkRelay("https://ntfy.sh",            "wss://ntfy.sh"),
+  mkRelay("https://ntfy.envs.net",      "wss://ntfy.envs.net"),
+  mkRelay("https://ntfy.adminforge.de", "wss://ntfy.adminforge.de"),
+  mkRelay("https://ntfy.mzte.de",       "wss://ntfy.mzte.de"),
+  mkRelay("https://ntfy.hostux.net",    "wss://ntfy.hostux.net")
+];
+var R = 0;                                       // the relay we publish to
+function relay() { return RELAYS[R]; }
+/*
+ * Shown in the header, the footer and the diagnostics panel. Two machines can
+ * be running different copies of a single-file app - one saved locally weeks
+ * ago, one just reloaded from the web - and "which build am I actually
+ * testing?" is otherwise unanswerable at a glance. Bump this on every change.
+ */
+var VERSION    = "1.1.0";
+var BUILT      = "2026-08-24";
 var PROTO      = 1;
 
-// A relay override, accepted only when it points at this machine's loopback
-// address. That is what makes the file testable against a local relay, and it
-// is safe by construction: a crafted link cannot aim your text at anywhere an
-// attacker could read, and the Content-Security-Policy still blocks every
-// destination except ntfy.sh and loopback.
+// A relay override, accepted only when every entry points at this machine's
+// loopback address. That is what makes the file testable against local relays,
+// and it is safe by construction: a crafted link cannot aim your text at
+// anywhere an attacker could read, and the Content-Security-Policy still blocks
+// every destination except the built-in relays and loopback.
 (function () {
   try {
     var q = new URLSearchParams(location.search).get("relay");
     if (!q) return;
-    var u = new URL(q);
-    if (u.hostname !== "127.0.0.1" && u.hostname !== "localhost") return;
-    if (u.protocol !== "http:" && u.protocol !== "https:") return;
-    RELAY_HTTP = u.origin;
-    RELAY_WS = (u.protocol === "https:" ? "wss://" : "ws://") + u.host;
+    var list = q.split(",").map(function (s) { return s.trim(); }).filter(Boolean).map(function (one) {
+      var u = new URL(one);
+      if (u.hostname !== "127.0.0.1" && u.hostname !== "localhost") return null;
+      if (u.protocol !== "http:" && u.protocol !== "https:") return null;
+      return mkRelay(u.origin, (u.protocol === "https:" ? "wss://" : "ws://") + u.host);
+    });
+    if (list.length && list.every(Boolean)) { RELAYS = list; R = 0; }
   } catch (e) {}
 })();
 
@@ -293,6 +328,17 @@ var CAP_RECOVER_MS = 20000;
  */
 var BREAKER_TRIP   = 12;
 var BREAKER_MS     = 300000;
+/*
+ * Moving relay must be far quicker than tripping the breaker, or it never
+ * happens: a frame gives up after PUBLISH_TRIES attempts, which used to be
+ * fewer than the twelve consecutive refusals needed to retire a relay, so the
+ * send died on the failing host while a perfectly good one sat unused. Three
+ * refusals in a row is enough evidence that this relay is not the way through
+ * right now - park it briefly and try the next. The breaker still exists for
+ * the case that matters: nowhere left to go.
+ */
+var RELAY_SWITCH   = 3;
+var SWITCH_PARK_MS = 60000;
 var HEALTH_MS      = 30000;
 var ERR_DAILY_QUOTA = 42908;   // "daily message quota reached" - not a pacing problem
 
@@ -401,7 +447,7 @@ var S = {
   myId: randId(8), kp: null, alg: null, myPub: null, myPubB64: "",
   peers: new Map(),            // id -> {pub, alg, key, lastSeen, skew}
   lastHelloAt: 0,
-  ws: null, wsState: "idle", reconnectIn: 0, backoff: 1000, wantOpen: false,
+  wsState: "idle", wantOpen: false,
   seen: new Set(), seenQ: [],
   inbound: new Map(),          // msgId -> {chunks, total, iv, from, timer, needs, bytes}
   outbox: new Map(),           // msgId -> {frames, to, timer, attempt, status}
@@ -426,39 +472,52 @@ var S = {
 var CONTROL = 0, BULK = 1;
 var Q = {
   items: [], tokens: BUCKET_CAP, cap: BUCKET_CAP, refill: REFILL_START, last: Date.now(),
-  running: false, paused: 0, nextGrow: 0, throttled: false, wins: 0,
-  fails: 0, openUntil: 0
+  running: false, paused: 0, nextGrow: 0, throttled: false, wins: 0
 };
-try {
-  var learned = parseInt(localStorage.getItem("pushboard.pace"), 10);
-  if (learned >= REFILL_MIN && learned <= REFILL_MAX) Q.refill = learned;
-} catch (e) {}
 
 /*
- * ntfy.sh caps a visitor at DAY_LIMIT messages per calendar day. We cannot see
- * the relay's counter, so we keep our own and warn before it bites - a silent
- * cliff at midnight-minus-one-message is a much worse failure than a warning.
+ * Each relay caps a visitor at roughly DAY_LIMIT messages per calendar day, and
+ * the caps are independent - that is the whole point of having several. We
+ * cannot see any relay's counter, so we keep our own per relay and move on to
+ * the next one before the cliff rather than after it.
  */
-function spendDay(n) {
+function spendDay(r, n) {
   var today = new Date().toISOString().slice(0, 10);
-  if (S.dayKey !== today) { S.dayKey = today; S.daySpent = 0; }
-  S.daySpent += n;
-  try { localStorage.setItem("pushboard.day", today + ":" + S.daySpent); } catch (e) {}
-  if (S.daySpent === DAY_WARN) {
+  if (r.dayKey !== today) { r.dayKey = today; r.daySpent = 0; }
+  r.daySpent += n;
+  try { localStorage.setItem("pushboard.day:" + r.host, today + ":" + r.daySpent); } catch (e) {}
+  if (r.daySpent === DAY_WARN && RELAYS.length === 1) {
     note("appNote", "warn", "You have used about " + DAY_WARN + " of the relay's " + DAY_LIMIT +
       " messages allowed per day from this network. Sending may stop working until tomorrow.");
   }
 }
 function loadDay() {
   var today = new Date().toISOString().slice(0, 10);
-  S.dayKey = today; S.daySpent = 0;
-  try {
-    var raw = (localStorage.getItem("pushboard.day") || "").split(":");
-    if (raw[0] === today) S.daySpent = parseInt(raw[1], 10) || 0;
-  } catch (e) {}
+  RELAYS.forEach(function (r) {
+    r.dayKey = today; r.daySpent = 0;
+    try {
+      var raw = (localStorage.getItem("pushboard.day:" + r.host) || "").split(":");
+      if (raw[0] === today) r.daySpent = parseInt(raw[1], 10) || 0;
+    } catch (e) {}
+    if (r.daySpent >= DAY_LIMIT) { r.openUntil = midnightUTC(); r.quota = true; }
+  });
+}
+function midnightUTC() {
+  var reset = new Date();
+  reset.setUTCHours(24, 0, 0, 0);
+  return reset.getTime();
 }
 function rememberPace() {
-  try { localStorage.setItem("pushboard.pace", String(Math.round(Q.refill))); } catch (e) {}
+  try { localStorage.setItem("pushboard.pace:" + relay().host, String(Math.round(Q.refill))); } catch (e) {}
+}
+function loadPace() {
+  Q.cap = BUCKET_CAP; Q.refill = REFILL_START; Q.tokens = 1; Q.last = Date.now();
+  Q.throttled = false; Q.paused = 0; Q.wins = 0;
+  try {
+    var learned = parseInt(localStorage.getItem("pushboard.pace:" + relay().host), 10);
+    if (learned >= REFILL_MIN && learned <= REFILL_MAX) Q.refill = learned;
+  } catch (e) {}
+  renderThrottle();
 }
 function tokensNow() {
   var t = Date.now(), gained = (t - Q.last) / Q.refill;
@@ -471,13 +530,18 @@ function onPushback() {
   Q.tokens = 0; Q.last = Date.now();
   Q.nextGrow = Date.now() + CAP_RECOVER_MS;
   Q.throttled = true; Q.wins = 0;
-  Q.fails++;
+  relay().fails++;
   rememberPace();
-  if (Q.fails >= BREAKER_TRIP) tripBreaker();
+  if (relay().fails >= RELAY_SWITCH && RELAYS.length > 1 && anyOtherRelay()) {
+    pauseRelay(relay(), Date.now() + SWITCH_PARK_MS, false,
+      relay().host + " is refusing messages from this network.");
+  } else if (relay().fails >= BREAKER_TRIP) {
+    tripBreaker();
+  }
   renderThrottle();
 }
 function onProgress() {
-  Q.wins++; Q.fails = 0;
+  Q.wins++; relay().fails = 0;
   if (Q.wins >= 8 && Q.refill > REFILL_MIN) {       // creep back only after a clear run
     Q.refill = Math.max(REFILL_MIN, Q.refill * 0.9);
     Q.wins = 0;
@@ -494,48 +558,82 @@ function insertControl(job) {
   while (i < Q.items.length && Q.items[i].prio === CONTROL) i++;
   Q.items.splice(i, 0, job);
 }
+/*
+ * Failover. A relay that is refusing us is not a reason to stop - it is a
+ * reason to use a different one, since the peer is subscribed to all of them
+ * and will hear us wherever we speak. Pacing is per relay too: the slow-down
+ * we learned from the relay that just throttled us says nothing about the next
+ * one, so the bucket starts fresh (and remembers what it learned about each
+ * host separately).
+ */
+function relayUsable(r) { return r.openUntil <= Date.now(); }
+function anyRelayUsable() { return RELAYS.some(relayUsable); }
+function anyOtherRelay() {
+  return RELAYS.some(function (r, i) { return i !== R && relayUsable(r); });
+}
+function switchRelay() {
+  for (var i = 1; i <= RELAYS.length; i++) {
+    var j = (R + i) % RELAYS.length;
+    if (relayUsable(RELAYS[j])) {
+      R = j;
+      RELAYS[j].fails = 0;
+      loadPace();
+      return true;
+    }
+  }
+  return false;
+}
+function pauseRelay(r, until, isQuota, why) {
+  r.openUntil = Math.max(r.openUntil, until);
+  r.quota = !!isQuota;
+  var moved = (r === relay()) ? switchRelay() : true;
+  if (moved) {
+    if (RELAYS.length > 1) {
+      note("appNote", "warn", why + " Switched to " + relay().host + " — nothing was lost.");
+    }
+  } else {
+    // Every relay is refusing us. Only now is stopping the honest answer.
+    Q.items.forEach(function (j) { if (j.meta.group) j.meta.group.aborted = true; });
+    note("appNote", "err", RELAYS.every(function (x) { return x.quota; })
+      ? "Every relay's daily message limit has been used up from this network. " +
+        "Sending will work again after " + new Date(midnightUTC()).toUTCString().replace(/ GMT$/, " UTC") +
+        ". Receiving is unaffected, and nothing you typed is lost."
+      : "No relay is accepting messages from this network right now. Pushboard has paused " +
+        "so the block is not made worse. Receiving still works, and nothing you sent was lost — " +
+        "the text stays in the box.");
+  }
+  renderThrottle();
+}
 /**
  * Circuit breaker. Retrying into a wall is how a rate limit turns into an IP
  * ban - the relay stops answering at the TCP level and the app simply goes
- * dark. So after a run of consecutive failures we stop publishing entirely for
- * a while and say so, rather than digging deeper.
+ * dark. So after a run of consecutive failures we stop using that relay for a
+ * while, rather than digging deeper.
  */
 function tripBreaker() {
-  Q.openUntil = Date.now() + BREAKER_MS;
-  Q.items.forEach(function (j) { if (j.meta.group) j.meta.group.aborted = true; });
-  renderThrottle();
-  note("appNote", "err",
-    "The relay has stopped accepting messages from this network. Pushboard has paused for " +
-    Math.round(BREAKER_MS / 60000) + " minutes so the block is not made worse. " +
-    "Receiving still works. Nothing you sent was lost — the text stays in the box.");
+  pauseRelay(relay(), Date.now() + BREAKER_MS, false,
+    relay().host + " has stopped accepting messages from this network.");
 }
-function breakerOpen() { return Q.openUntil > Date.now(); }
+function breakerOpen() { return !anyRelayUsable(); }
 /*
  * A 429 for the daily quota is a different animal from a 429 for request rate.
  * Backing off and retrying is not merely useless, it is guaranteed to stay
- * useless until the quota resets at midnight UTC - so the honest thing is to
- * stop until then and say exactly that, rather than showing "the relay is
- * pacing us" for the next several hours.
+ * useless until that relay's quota resets at midnight UTC - so we abandon that
+ * relay for the day rather than showing "the relay is pacing us" for hours.
  */
 function pausedReason() {
-  if (S.daySpent >= DAY_LIMIT) {
-    return "This network has used up the relay's " + DAY_LIMIT + " messages for today. " +
+  var soonest = Math.min.apply(null, RELAYS.map(function (r) { return r.openUntil; }));
+  if (RELAYS.every(function (r) { return r.quota; })) {
+    return "Every relay's daily message allowance has been used up from this network. " +
       "Sending resumes at midnight UTC. Your text is safe in the box.";
   }
-  return "Sending is paused for " + Math.ceil((Q.openUntil - Date.now()) / 60000) +
-    " more minute(s) — the relay is refusing this network. Your text is safe in the box.";
+  return "Sending is paused for " + Math.ceil((soonest - Date.now()) / 60000) +
+    " more minute(s) — no relay is accepting messages from this network. Your text is safe in the box.";
 }
-function onQuotaExhausted() {
-  var reset = new Date();
-  reset.setUTCHours(24, 0, 0, 0);
-  Q.openUntil = reset.getTime();
-  S.daySpent = Math.max(S.daySpent, DAY_LIMIT);
-  Q.items.forEach(function (j) { if (j.meta.group) j.meta.group.aborted = true; });
-  renderThrottle();
-  note("appNote", "err",
-    "This network has used up the relay's daily message limit (" + DAY_LIMIT + "). " +
-    "Sending will work again after " + reset.toUTCString().replace(/ GMT$/, " UTC") +
-    ". Receiving is unaffected, and nothing you typed is lost.");
+function onQuotaExhausted(r) {
+  r.daySpent = Math.max(r.daySpent, DAY_LIMIT);
+  pauseRelay(r, midnightUTC(), true,
+    r.host + " has used up its daily message allowance for this network.");
 }
 /*
  * GET /v1/health is the one endpoint ntfy does NOT put behind its rate limiter
@@ -544,9 +642,9 @@ function onQuotaExhausted() {
  * got us paused in the first place. That turns the cooling period from a blind
  * guess into a measurement.
  */
-async function relayHealthy() {
+async function relayHealthy(r) {
   try {
-    var res = await fetch(RELAY_HTTP + "/v1/health", { cache: "no-store", referrerPolicy: "no-referrer" });
+    var res = await fetch((r || relay()).http + "/v1/health", { cache: "no-store", referrerPolicy: "no-referrer" });
     if (!res.ok) return false;
     var j = await res.json();
     return j && j.healthy === true;
@@ -571,6 +669,8 @@ async function pump() {
         break;
       }
       if (Q.paused > Date.now()) { await sleep(Math.min(1000, Q.paused - Date.now())); continue; }
+      // The relay we were using may have been retired mid-queue; move before spending.
+      if (!relayUsable(relay()) && !switchRelay()) continue;
       var job = Q.items[0];
       // If a sibling frame already gave up, do not spend budget on the rest.
       if (job.meta.group && job.meta.group.aborted) {
@@ -579,6 +679,7 @@ async function pump() {
       if (tokensNow() < 1) { await sleep(Math.ceil((1 - Q.tokens) * Q.refill)); continue; }
       Q.tokens -= 1;
 
+      var via = relay();
       var ok = false, status = 0, err = null, code = 0;
       try {
         /*
@@ -592,7 +693,7 @@ async function pump() {
           * Content-Type: text/plain, which IS safelisted. One request, no
           * preflight, half the rate-limit burn.
           */
-        var res = await fetch(RELAY_HTTP + "/" + S.topic + "?cache=no&firebase=no", {
+        var res = await fetch(via.http + "/" + S.topic + "?cache=no&firebase=no", {
           method: "POST",
           body: job.body,
           cache: "no-store",
@@ -608,9 +709,8 @@ async function pump() {
           if (!ok && body) { try { code = (JSON.parse(body) || {}).code | 0; } catch (e2) {} }
         } catch (e) {}
       } catch (e) { err = e; }
-      if (code === ERR_DAILY_QUOTA) { onQuotaExhausted(); }
 
-      spendDay(1);
+      spendDay(via, 1);
       if (ok) {
         Q.items.shift();
         onProgress();
@@ -619,14 +719,32 @@ async function pump() {
         continue;
       }
 
+      /*
+       * A refusal is a fact about one relay, not about the world. Retire it and
+       * try the same frame on the next relay immediately - the tries budget is
+       * spent on genuinely trying, not on waiting out a host that has already
+       * told us no. Only when nothing is left do we back off and pause.
+       */
+      if (code === ERR_DAILY_QUOTA) { onQuotaExhausted(via); }
+      else if (via.daySpent >= DAY_LIMIT) {
+        pauseRelay(via, midnightUTC(), true, via.host + " has reached its daily message allowance.");
+      }
       job.tries++;
-      if (job.tries >= PUBLISH_TRIES) {
+      /*
+       * The retry budget has to cover trying each relay, not just retrying one:
+       * with several hosts, a few strikes each is a real search for a way
+       * through, and every attempt lands on a different server so no single one
+       * sees anything like a burst.
+       */
+      if (job.tries >= Math.max(PUBLISH_TRIES, RELAY_SWITCH * RELAYS.length + 2)) {
         Q.items.shift();
         if (job.meta.group) job.meta.group.aborted = true;
         job.resolve({ ok: false, status: status, error: err ? String(err.message || err) : "http " + status });
         continue;
       }
+      if (relay() !== via) continue;      // already moved on; retry there without waiting
       onPushback();
+      if (relay() !== via) continue;      // the breaker moved us instead of pausing
       /*
        * One backoff, not two. onPushback() has just widened the token bucket,
        * which is the only thing that should govern our rate; adding an
@@ -769,31 +887,42 @@ async function onHello(env, plain) {
 
 /* ---------------------------- transport ---------------------------- */
 /*
- * Exactly one socket, always. Nothing used to close the previous one, and three
- * separate things can ask to reconnect - the close handler's timer, the
- * visibility handler and the online handler - so a flaky link left a trail of
- * orphaned but still-OPEN sockets, each feeding handleWire and each holding one
- * of the relay's per-visitor connections, while the page believed it had one.
- * On a tab meant to stay open all day that accumulates without bound.
+ * Exactly one socket PER RELAY, always. Nothing used to close the previous one,
+ * and three separate things can ask to reconnect - the close handler's timer,
+ * the visibility handler and the online handler - so a flaky link left a trail
+ * of orphaned but still-OPEN sockets, each feeding handleWire and each holding
+ * one of the relay's per-visitor connections, while the page believed it had
+ * one. On a tab meant to stay open all day that accumulates without bound.
+ *
+ * We listen on every relay because that is what makes failover free: the peer
+ * can move to any relay it likes, for any reason, and we are already there.
+ * Duplicates cost nothing - every frame is deduplicated by sender and id
+ * before it is decrypted - and an idle subscription costs the relay nothing,
+ * since Pushboard has no keepalive to publish.
  */
-function wsConnect() {
+function openSockets() { return RELAYS.filter(function (r) { return r.sock && r.sock.readyState === 1; }).length; }
+function wsConnect() { RELAYS.forEach(wsConnectOne); }
+function wsConnectOne(r) {
   if (!S.topic || !S.wantOpen) return;
-  if (S.reconnectTimer) { clearTimeout(S.reconnectTimer); S.reconnectTimer = null; }
-  if (S.ws) {
-    var old = S.ws;
-    S.ws = null;
+  if (r.timer) { clearTimeout(r.timer); r.timer = null; }
+  if (r.sock) {
+    var old = r.sock;
+    r.sock = null;
     try { old.onopen = old.onmessage = old.onclose = old.onerror = null; old.close(); } catch (e) {}
   }
-  setConn("connecting", "connecting…");
+  if (!openSockets()) setConn("connecting", "connecting…");
   var ws;
-  try { ws = new WebSocket(RELAY_WS + "/" + S.topic + "/ws"); }
-  catch (e) { scheduleReconnect(); return; }
-  S.ws = ws;
+  try { ws = new WebSocket(r.ws + "/" + S.topic + "/ws"); }
+  catch (e) { scheduleReconnect(r); return; }
+  r.sock = ws;
 
   ws.onopen = function () {
-    S.backoff = 1000;
+    r.backoff = 1000;
+    var first = openSockets() === 1;
     setConn("on", "connected");
-    sendHello();
+    // One greeting, not one per relay - a hello is a publish, and publishes are
+    // the scarce resource. Later sockets joining an already-live set say nothing.
+    if (first) sendHello();
   };
   ws.onmessage = function (ev) {
     var m;
@@ -801,22 +930,29 @@ function wsConnect() {
     if (!m || m.event !== "message" || typeof m.message !== "string") return;
     handleWire(m.message);
   };
-  ws.onclose = function () { if (S.ws === ws) { setConn("off", "reconnecting…"); scheduleReconnect(); } };
+  ws.onclose = function () {
+    if (r.sock !== ws) return;
+    if (!openSockets()) setConn("off", "reconnecting…");
+    scheduleReconnect(r);
+  };
   ws.onerror = function () { try { ws.close(); } catch (e) {} };
 }
-function scheduleReconnect() {
-  if (!S.wantOpen || S.reconnectTimer) return;   // one pending attempt, never a pile
-  var wait = Math.min(20000, S.backoff) + Math.floor(Math.random() * 600);
-  S.backoff = Math.min(20000, S.backoff * 2);
-  S.reconnectTimer = setTimeout(function () {
-    S.reconnectTimer = null;
-    if (S.wantOpen) wsConnect();
+function scheduleReconnect(r) {
+  if (!r) { RELAYS.forEach(scheduleReconnect); return; }
+  if (!S.wantOpen || r.timer) return;            // one pending attempt per relay, never a pile
+  var wait = Math.min(20000, r.backoff) + Math.floor(Math.random() * 600);
+  r.backoff = Math.min(20000, r.backoff * 2);
+  r.timer = setTimeout(function () {
+    r.timer = null;
+    if (S.wantOpen) wsConnectOne(r);
   }, wait);
 }
 function wsClose() {
   S.wantOpen = false;
-  if (S.reconnectTimer) { clearTimeout(S.reconnectTimer); S.reconnectTimer = null; }
-  if (S.ws) { try { S.ws.onclose = null; S.ws.close(); } catch (e) {} S.ws = null; }
+  RELAYS.forEach(function (r) {
+    if (r.timer) { clearTimeout(r.timer); r.timer = null; }
+    if (r.sock) { try { r.sock.onclose = null; r.sock.close(); } catch (e) {} r.sock = null; }
+  });
   setConn("off", "disconnected");
 }
 
@@ -1141,18 +1277,19 @@ function renderThrottle() {
   var el = $("connText");
   if (!el) return;
   var d = $("connDot");
-  var live = S.ws && S.ws.readyState === 1;
+  var live = openSockets() > 0;
+  var extra = RELAYS.length > 1 ? " · via " + relay().host : "";
   if (breakerOpen()) {
-    var quota = S.daySpent >= DAY_LIMIT;
+    var quota = RELAYS.every(function (r) { return r.quota; });
     el.textContent = quota
       ? (live ? "receiving only · daily limit reached" : "daily limit reached")
       : (live ? "receiving only · sending paused" : "sending paused");
     d.className = "dot err";
   } else if (Q.throttled && live) {
-    el.textContent = "connected · relay pacing us";
+    el.textContent = "connected · relay pacing us" + extra;
     d.className = "dot warn";
   } else if (live) {
-    el.textContent = "connected";
+    el.textContent = "connected" + (R > 0 ? extra : "");
     d.className = "dot on";
   }
   updateSendEnabled();
@@ -1315,22 +1452,39 @@ async function startSessionInner(phrase) {
   $("fpText").textContent = S.fp;
   S.wsState = "ready";
   S.wantOpen = true;
+  loadPace();
   wsConnect();
 
   if (S.timers.length) { S.timers.forEach(clearInterval); S.timers.length = 0; }
   S.timers.push(setInterval(renderPeer, 5000));
   S.timers.push(setInterval(async function () {
-    if (!Q.openUntil || breakerOpen()) return;
-    // Cooling period is over. Confirm with the free health endpoint before
-    // resuming, so we never walk straight back into a ban that is still active.
-    if (S.daySpent >= DAY_LIMIT && new Date().toISOString().slice(0, 10) === S.dayKey) return;
-    if (await relayHealthy()) {
-      Q.openUntil = 0; Q.fails = 0; Q.tokens = 1; Q.last = Date.now();
-      note("appNote", "ok", "The relay is reachable again — sending has resumed.");
-    } else {
-      Q.openUntil = Date.now() + BREAKER_MS;
-      note("appNote", "warn", "The relay is still refusing this network. Waiting another " +
-        Math.round(BREAKER_MS / 60000) + " minutes. Receiving is unaffected.");
+    /*
+     * Bring paused relays back one at a time, and only after the free health
+     * endpoint says so - resuming on a guess is how a temporary block becomes
+     * a longer one. A relay parked for the day is left alone until the day
+     * actually turns.
+     */
+    var today = new Date().toISOString().slice(0, 10);
+    var wasStuck = breakerOpen();
+    for (var i = 0; i < RELAYS.length; i++) {
+      var r = RELAYS[i];
+      if (!r.openUntil || r.openUntil > Date.now()) continue;
+      if (r.quota && r.dayKey === today && r.daySpent >= DAY_LIMIT) { r.openUntil = midnightUTC(); continue; }
+      if (await relayHealthy(r)) {
+        r.openUntil = 0; r.quota = false; r.fails = 0;
+        if (wasStuck) {
+          R = i; loadPace();
+          note("appNote", "ok", r.host + " is reachable again — sending has resumed.");
+          wasStuck = false;
+        }
+      } else {
+        r.openUntil = Date.now() + BREAKER_MS;
+        if (wasStuck) {
+          note("appNote", "warn", "No relay is accepting messages from this network yet. Waiting another " +
+            Math.round(BREAKER_MS / 60000) + " minutes. Receiving is unaffected.");
+          wasStuck = false;
+        }
+      }
     }
     renderThrottle();
   }, HEALTH_MS));
@@ -1341,8 +1495,10 @@ function wipe() {
   wsClose();
   try {
     localStorage.removeItem("pushboard.phrase");
-    localStorage.removeItem("pushboard.pace");
-    localStorage.removeItem("pushboard.day");
+    RELAYS.forEach(function (r) {
+      localStorage.removeItem("pushboard.pace:" + r.host);
+      localStorage.removeItem("pushboard.day:" + r.host);
+    });
   } catch (e) {}
   S.master = null; S.topic = null; S.hsKey = null; S.kp = null; S.myPub = null; S.myPubB64 = "";
   S.peers.clear(); S.inbound.forEach(function (r) { if (r.timer) clearTimeout(r.timer); });
@@ -1352,8 +1508,9 @@ function wipe() {
   S.seen.clear(); S.seenQ = []; S.bufferedBytes = 0;
   S.strangers.clear(); S.done.clear(); S.diagWaiters.clear();
   S.timers.forEach(clearInterval); S.timers.length = 0;
-  S.sending = false; S.daySpent = 0;
-  Q.items.length = 0; Q.openUntil = 0; Q.fails = 0;
+  S.sending = false;
+  RELAYS.forEach(function (r) { r.daySpent = 0; r.openUntil = 0; r.quota = false; r.fails = 0; });
+  Q.items.length = 0;
   $("compose").value = "";
   location.reload();
 }
@@ -1381,12 +1538,11 @@ async function runDiagnostics() {
     typeof CompressionStream === "function");
   diagRow(t, "Clipboard write", navigator.clipboard && navigator.clipboard.writeText ? "available" : "fallback only",
     !!(navigator.clipboard && navigator.clipboard.writeText));
-  diagRow(t, "Relay", RELAY_HTTP, RELAY_HTTP === "https://ntfy.sh");
+  diagRow(t, "Sending via", relay().host, R === 0);
   diagRow(t, "Channel", S.topic ? S.topic.slice(0, 10) + "… (derived from your phrase)" : "—");
   diagRow(t, "Room fingerprint", S.fp || "—");
   diagRow(t, "This device", S.myId);
-  diagRow(t, "Socket", S.ws ? ["connecting", "open", "closing", "closed"][S.ws.readyState] : "none",
-    S.ws && S.ws.readyState === 1);
+  diagRow(t, "Listening on", openSockets() + " of " + RELAYS.length + " relay(s)", openSockets() > 0);
 
   var peers = [];
   S.peers.forEach(function (p, id) {
@@ -1398,7 +1554,7 @@ async function runDiagnostics() {
   try { await deriveMaster("diagnostic timing probe words here"); } catch (e) {}
   diagRow(t, "Key stretching", Math.round(performance.now() - t0) + " ms for " + PBKDF2_ITERS.toLocaleString() + " rounds");
 
-  if (S.topic && S.ws && S.ws.readyState === 1) {
+  if (S.topic && openSockets()) {
     var id = randId(12), started = performance.now();
     var rtt = await new Promise(function (resolve) {
       var done = false;
@@ -1408,30 +1564,45 @@ async function runDiagnostics() {
     });
     diagRow(t, "Relay round trip", rtt < 0 ? "no echo within 12s" : rtt + " ms", rtt >= 0);
   } else {
-    diagRow(t, "Relay round trip", "socket not open", false);
+    diagRow(t, "Relay round trip", "no socket open", false);
   }
   diagRow(t, "Publish budget", Math.floor(tokensNow()) + " of " + Math.round(Q.cap) + " ready (ceiling " + BUCKET_CAP + ")",
     !Q.throttled);
   diagRow(t, "Learned send rate", "1 frame per " + (Q.refill / 1000).toFixed(1) + "s" +
     (Q.throttled ? " — relay is pacing us right now" : ""), Q.refill <= REFILL_START);
   diagRow(t, "Queue", Q.items.length + " frame(s) waiting", Q.items.length < 5);
-  diagRow(t, "Relay budget today", S.daySpent + " of ~" + DAY_LIMIT + " messages used",
-    S.daySpent < DAY_WARN);
-  var healthy = await relayHealthy();      // free: this endpoint is not rate limited
-  diagRow(t, "Relay reachable", healthy
-    ? "yes — " + RELAY_HTTP + " answered its health check"
-    : "no — " + RELAY_HTTP + " is not responding from this network", healthy);
-  diagRow(t, "Sending", breakerOpen()
-    ? "paused for " + Math.ceil((Q.openUntil - Date.now()) / 1000) + "s after repeated refusals"
-    : "allowed", !breakerOpen());
+  /*
+   * Per relay, because the budgets are per relay - which is the entire reason
+   * there is more than one. Health is checked live and costs nothing: /v1/health
+   * is the one endpoint ntfy does not rate limit.
+   */
+  for (var ri = 0; ri < RELAYS.length; ri++) {
+    var rr = RELAYS[ri];
+    var up = await relayHealthy(rr);
+    var state = !up ? "unreachable from this network"
+      : rr.quota ? "daily allowance used up, resumes at midnight UTC"
+      : rr.openUntil > Date.now() ? "paused for " + Math.ceil((rr.openUntil - Date.now()) / 1000) + "s after refusals"
+      : "ready";
+    diagRow(t, (ri === R ? "▸ " : "  ") + rr.host,
+      state + " · " + rr.daySpent + "/~" + DAY_LIMIT + " used today · " +
+      (rr.sock && rr.sock.readyState === 1 ? "listening" : "not listening"),
+      up && relayUsable(rr));
+  }
+  diagRow(t, "Sending", breakerOpen() ? pausedReason() : "allowed", !breakerOpen());
   $("diagStatus").textContent = "done";
 }
 
 /* ------------------------------ boot ------------------------------- */
+function showVersion() {
+  var v = "v" + VERSION;
+  if ($("verBadge")) { $("verBadge").textContent = v; $("verBadge").title = "Pushboard " + v + ", built " + BUILT; }
+  if ($("verFoot")) $("verFoot").textContent = v + " · ";
+  document.title = "Pushboard " + v;
+}
 async function showSourceHash() {
   var el = $("srcHash");
   if (location.protocol === "file:") {
-    el.textContent = "running from a local copy";
+    el.textContent = "local copy";
     return;
   }
   try {
@@ -1458,6 +1629,7 @@ function boot() {
 
   loadDay();
   renderPhrase(genPhrase(S.phraseWords));
+  showVersion();
   showSourceHash();
 
   var saved = null;
@@ -1492,10 +1664,17 @@ function boot() {
   });
   $("runDiag").addEventListener("click", runDiagnostics);
 
-  window.addEventListener("online", function () { if (S.wantOpen && (!S.ws || S.ws.readyState > 1)) { S.backoff = 1000; wsConnect(); } });
+  // Reconnect any relay that is not currently up; leave the healthy ones alone.
+  function reviveSockets() {
+    RELAYS.forEach(function (r) {
+      if (!r.sock || r.sock.readyState > 1) { r.backoff = 1000; wsConnectOne(r); }
+    });
+  }
+  window.addEventListener("online", function () { if (S.wantOpen) reviveSockets(); });
   document.addEventListener("visibilitychange", function () {
     if (!document.hidden && S.wantOpen) {
-      if (!S.ws || S.ws.readyState > 1) { S.backoff = 1000; wsConnect(); } else sendHello();
+      if (openSockets() < RELAYS.length) reviveSockets();
+      if (openSockets()) sendHello();
     }
   });
 
@@ -1521,8 +1700,11 @@ window.__pb = { S: S, Q: Q, sendText: sendText, genPhrase: genPhrase, deriveMast
                 gzip: gzip, gunzip: gunzip, pad: pad, unpad: unpad, b64u: b64u, unb64u: unb64u,
                 onlinePeers: onlinePeers, WORDS: WORDS,
                 onPushback: onPushback, insertControl: insertControl, queueBusy: queueBusy,
-                relayHealthy: relayHealthy,
-                relay: function () { return { http: RELAY_HTTP, ws: RELAY_WS }; } };
+                relayHealthy: relayHealthy, breakerOpen: breakerOpen, openSockets: openSockets,
+                relays: function () { return RELAYS; },
+                active: function () { return R; },
+                sock: function () { return relay().sock; },
+                relay: function () { return { http: relay().http, ws: relay().ws }; } };
 })();
 </script>
 </body>

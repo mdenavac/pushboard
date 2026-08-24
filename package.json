@@ -4,7 +4,8 @@
   "type": "module",
   "description": "Test harness only. The shipped artifact is index.html, which has zero dependencies.",
   "scripts": {
-    "test": "node test/run.mjs"
+    "test": "node test/run.mjs",
+    "cost": "node test/cost.mjs"
   },
   "devDependencies": {
     "playwright-core": "^1.49.0"

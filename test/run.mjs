@@ -330,7 +330,7 @@ async function main() {
   });
   // feed them through the real socket handler
   await B.page.evaluate(() => {
-    const ws = window.__pb.S.ws;
+    const ws = window.__pb.sock();
     window.__pbBad.forEach(msg => {
       try { ws.onmessage({ data: JSON.stringify({ event: 'message', message: msg }) }); } catch (e) { window.__pbThrew = (window.__pbThrew || 0) + 1; }
     });
@@ -348,9 +348,9 @@ async function main() {
     // A stranger's frame means "re-handshake". Doing that per frame lets anyone
     // who can publish to the topic vary the id, defeat dedupe, and make us spend
     // our entire daily budget - and then earn an IP ban - from one message.
-    const spentBefore = await B.page.evaluate(() => window.__pb.S.daySpent);
+    const spentBefore = await B.page.evaluate(() => window.__pb.relays().reduce((a, r) => a + r.daySpent, 0));
     await B.page.evaluate(() => {
-      const ws = window.__pb.S.ws;
+      const ws = window.__pb.sock();
       for (let i = 0; i < 40; i++) {
         ws.onmessage({ data: JSON.stringify({ event: 'message', message: JSON.stringify({
           v: 1, typ: 'msg', id: 'ghost' + i, from: 'ghost01', to: '', iv: 'AAAAAAAAAAAAAAAA',
@@ -359,7 +359,7 @@ async function main() {
       }
     });
     await sleep(2500);
-    const spentAfter = await B.page.evaluate(() => window.__pb.S.daySpent);
+    const spentAfter = await B.page.evaluate(() => window.__pb.relays().reduce((a, r) => a + r.daySpent, 0));
     const queued = await B.page.evaluate(() => window.__pb.Q.items.length);
     check('40 frames from a stranger cannot be amplified into 40 publishes',
       spentAfter - spentBefore <= 1 && queued <= 1, `${spentAfter - spentBefore} publish(es), ${queued} queued`);
@@ -379,7 +379,7 @@ async function main() {
       if (!id) return;
       const rec = S.inbound.get(id);
       const free = rec.chunks.findIndex(c => c === undefined);
-      S.ws.onmessage({ data: JSON.stringify({ event: 'message', message: JSON.stringify({
+      window.__pb.sock().onmessage({ data: JSON.stringify({ event: 'message', message: JSON.stringify({
         v: 1, typ: 'msg', id, from: rec.from, to: S.myId, iv: rec.iv,
         d: 'GARBAGEGARBAGEGARBAGE', n: Math.max(0, free), total: rec.total, t: Date.now()
       }) }) });
@@ -403,7 +403,7 @@ async function main() {
     const start = relay.subscribers(topic);
     for (let i = 0; i < 3; i++) {
       await A.page.evaluate(() => {
-        try { window.__pb.S.ws.close(); } catch {}
+        try { window.__pb.sock().close(); } catch {}
         document.dispatchEvent(new Event('visibilitychange'));
         window.dispatchEvent(new Event('online'));
       });
@@ -413,7 +413,7 @@ async function main() {
     const end = relay.subscribers(topic);
     check('reconnect races do not leak WebSockets', end <= start,
       `${start} socket(s) before, ${end} after three forced reconnect races`);
-    await A.page.waitForFunction(() => window.__pb.S.ws && window.__pb.S.ws.readyState === 1, null, { timeout: 30000 });
+    await A.page.waitForFunction(() => window.__pb.openSockets() > 0, null, { timeout: 30000 });
     await Promise.all([waitPeer(A, 60000), waitPeer(B, 60000)]);
   }
 
@@ -471,9 +471,9 @@ async function main() {
   /* --- 11. resilience -------------------------------------------- */
   console.log('\n\x1b[1m11. Reconnect and repair\x1b[0m');
   await cooldown(4, 'before resilience tests');
-  await B.page.evaluate(() => { window.__pb.S.ws.close(); });   // simulate the VM going to sleep
+  await B.page.evaluate(() => { window.__pb.sock().close(); });   // simulate the VM going to sleep
   await B.page.waitForFunction(() => {
-    const ws = window.__pb.S.ws; return ws && ws.readyState === 1;
+    return window.__pb.openSockets() > 0;
   }, null, { timeout: 40000 });
   check('socket reconnects by itself after a drop', true);
   await Promise.all([waitPeer(A), waitPeer(B)]);
@@ -514,9 +514,9 @@ async function main() {
   {
     // Measure the counter directly rather than against a relay total the other
     // test contexts also contribute to: send a known message, watch it move.
-    const before = await A.page.evaluate(() => window.__pb.S.daySpent);
+    const before = await A.page.evaluate(() => window.__pb.relays().reduce((a, r) => a + r.daySpent, 0));
     await sendAndExpect(A, B, 'counting this one', 'a message is delivered while metering', 60000);
-    const after = await A.page.evaluate(() => window.__pb.S.daySpent);
+    const after = await A.page.evaluate(() => window.__pb.relays().reduce((a, r) => a + r.daySpent, 0));
     check('the daily relay budget counts every request we make', after > before,
       `${before} -> ${after} after one send`);
   }
@@ -535,7 +535,7 @@ async function main() {
   await A.page.evaluate(() => {
     const Q = window.__pb.Q;
     Q.refill = 5000; Q.cap = 8; Q.tokens = 8; Q.last = Date.now(); Q.throttled = false; Q.paused = 0;
-    try { localStorage.removeItem('pushboard.pace'); } catch {}
+    window.__pb.relays().forEach(r => { try { localStorage.removeItem('pushboard.pace:' + r.host); } catch {} });
   });
   const bucket = await A.page.evaluate(() => ({
     tokens: window.__pb.Q.tokens, cap: window.__pb.Q.cap,
@@ -626,7 +626,7 @@ async function main() {
     const base = await A.page.evaluate(() => window.__pb.S.outbox.size);
     const tripped = await A.page.evaluate(() => {
       for (let i = 0; i < 12; i++) window.__pb.onPushback();
-      return window.__pb.Q.openUntil > Date.now();
+      return window.__pb.breakerOpen();
     });
     check('twelve straight refusals stop the sender', tripped);
     // The health endpoint is the only unmetered one, which is exactly why the
@@ -658,9 +658,12 @@ async function main() {
       `${stale - base} stale outbox entry/entries`);
     await A.page.evaluate(() => {
       const Q = window.__pb.Q;
-      Q.openUntil = 0; Q.fails = 0; Q.throttled = false; Q.paused = 0;
+      window.__pb.relays().forEach(r => {
+        r.openUntil = 0; r.quota = false; r.fails = 0;
+        try { localStorage.removeItem('pushboard.pace:' + r.host); } catch {}
+      });
+      Q.throttled = false; Q.paused = 0;
       Q.refill = 5000; Q.cap = 8; Q.tokens = 8; Q.last = Date.now();
-      try { localStorage.removeItem('pushboard.pace'); } catch {}
     });
     await sendAndExpect(A, B, 'and sending works again after the pause', 'sending recovers once the breaker closes', 60000);
   }
@@ -673,8 +676,8 @@ async function main() {
     await A.page.evaluate(() => window.__pb.sendText('this hits the daily cap'));
     await sleep(2500);
     const st = await A.page.evaluate(() => ({
-      openFor: Math.round((window.__pb.Q.openUntil - Date.now()) / 60000),
-      spent: window.__pb.S.daySpent,
+      openFor: Math.round((Math.min(...window.__pb.relays().map(r => r.openUntil)) - Date.now()) / 60000),
+      spent: window.__pb.relays().reduce((a, r) => a + r.daySpent, 0),
       note: (document.getElementById('appNote').innerText || '').trim()
     }));
     check('a daily-quota refusal pauses until the quota resets, not for minutes',
@@ -686,13 +689,90 @@ async function main() {
       `${spentReq} request(s) before giving up`);
     relay.state.quotaExhausted = false;
     await A.page.evaluate(() => {
-      const Q = window.__pb.Q, S = window.__pb.S;
-      Q.openUntil = 0; Q.fails = 0; Q.throttled = false; Q.paused = 0;
+      const Q = window.__pb.Q;
+      window.__pb.relays().forEach(r => {
+        r.openUntil = 0; r.quota = false; r.fails = 0;
+        try { localStorage.removeItem('pushboard.pace:' + r.host); } catch {}
+      });
+      Q.throttled = false; Q.paused = 0;
       Q.refill = 5000; Q.cap = 8; Q.tokens = 8; Q.last = Date.now();
-      S.daySpent = 0; S.outbox.clear();
-      try { localStorage.removeItem('pushboard.pace'); localStorage.removeItem('pushboard.day'); } catch {}
+      window.__pb.relays().forEach(r => {
+        r.daySpent = 0;
+        try { localStorage.removeItem('pushboard.day:' + r.host); } catch {}
+      });
+      window.__pb.S.outbox.clear();
     });
     await sendAndExpect(A, B, 'back to normal after the cap is reset', 'sending resumes after the quota window', 60000);
+  }
+
+  /* --- 13c. relay failover ---------------------------------------- */
+  console.log('\n\x1b[1m13c. Relay failover\x1b[0m');
+  /*
+   * The point of having more than one relay: a relay refusing us is a fact
+   * about that relay, not about the world. These run in their own pair of
+   * pages so the rest of the suite keeps its single-relay assumptions.
+   */
+  {
+    const alt = await startRelay();
+    const twoUrl = `http://127.0.0.1:${port}/?relay=` +
+      encodeURIComponent(relay.http) + ',' + encodeURIComponent(alt.http);
+    const M = await openApp(browser, twoUrl, 'M');
+    const N = await openApp(browser, twoUrl, 'N');
+    const fp3 = await testPhrase(M.page);
+    await connect(M, fp3);
+    await connect(N, fp3);
+
+    check('both loopback relays are accepted',
+      (await M.page.evaluate(() => window.__pb.relays().length)) === 2);
+    await M.page.waitForFunction(() => window.__pb.openSockets() === 2, null, { timeout: 30000 })
+      .then(() => check('a receiver listens on every relay at once', true, '2 sockets'))
+      .catch(async () => check('a receiver listens on every relay at once', false,
+        `${await M.page.evaluate(() => window.__pb.openSockets())} socket(s)`));
+    await Promise.all([waitPeer(M, 60000), waitPeer(N, 60000)]);
+    check('pairing works with several relays', true);
+
+    const topic = await M.page.evaluate(() => window.__pb.S.topic);
+    check('the peer is reachable on the relay we never published to',
+      alt.subscribers(topic) >= 2, `${alt.subscribers(topic)} subscriber(s) on the spare relay`);
+
+    // Take the primary away completely. The frame must arrive anyway.
+    const altBefore = alt.state.published;
+    relay.state.blocked = true;
+    const moved = await sendAndExpect(M, N, 'this had to change relays mid-flight',
+      'a dead relay is routed around, not waited out', 120000);
+    check('the message actually went via the other relay',
+      alt.state.published > altBefore, `${alt.state.published - altBefore} publish(es) on the spare`);
+    check('the app is now publishing to the spare relay',
+      (await M.page.evaluate(() => window.__pb.active())) === 1 &&
+      (await M.page.evaluate(() => window.__pb.breakerOpen())) === false);
+    relay.state.blocked = false;
+
+    // A daily-quota refusal must retire that relay for the day and move on,
+    // not stop the app - the whole budget problem is per relay.
+    await M.page.evaluate(() => {
+      window.__pb.relays().forEach(r => { r.openUntil = 0; r.quota = false; r.fails = 0; });
+    });
+    alt.state.quotaExhausted = true;
+    const quotaMoved = await sendAndExpect(M, N, 'and again when a relay hits its daily cap',
+      'a daily-quota refusal moves relay instead of stopping', 120000);
+    const parked = await M.page.evaluate(() => window.__pb.relays().map(r => r.quota));
+    check('the relay that hit its cap is parked for the day, the other is not',
+      parked.filter(Boolean).length === 1, `quota-parked: ${parked.filter(Boolean).length} of 2`);
+    alt.state.quotaExhausted = false;
+
+    // Only when nothing is left may the app give up.
+    await M.page.evaluate(() => {
+      window.__pb.relays().forEach(r => { r.openUntil = Date.now() + 600000; r.quota = false; });
+    });
+    check('with every relay refusing, sending really does pause',
+      (await M.page.evaluate(() => window.__pb.breakerOpen())) === true);
+    await M.page.evaluate(() => window.__pb.sendText('this must not be published'));
+    await sleep(1200);
+    const saidM = (await M.page.locator('#sendStatus').innerText().catch(() => '')).trim();
+    check('and says so plainly rather than failing silently', /paused/i.test(saidM),
+      saidM.split('\n').pop());
+
+    await M.ctx.close(); await N.ctx.close(); await alt.close();
   }
 
   /* --- 14. wipe --------------------------------------------------- */
