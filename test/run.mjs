@@ -197,32 +197,6 @@ async function main() {
   const fps = await Promise.all([A, B].map(m => m.page.locator('#fpText').innerText()));
   check('room fingerprints match', fps[0] === fps[1] && fps[0].length > 3, fps[0]);
 
-  // The room also has a face. It is computed from the same HKDF bytes on both
-  // sides and never transmitted, so agreement is evidence the keys agree.
-  const marks = await Promise.all([A, B].map(m => m.page.evaluate(() => {
-    const p = window.__pb.sigilParams(window.__pb.S.fpBytes);
-    return [p.n, p.k, p.k2, p.hue].join('/');
-  })));
-  check('both machines draw the same room mark', marks[0] === marks[1], marks[0]);
-  const drawn = await A.page.evaluate(() => ({
-    paths: document.querySelectorAll('#sigil path').length,
-    size: document.getElementById('sigil').innerHTML.length,
-    hue: getComputedStyle(document.documentElement).getPropertyValue('--hue').trim()
-  }));
-  check('the mark is actually drawn', drawn.paths === 2 && drawn.size > 500,
-    `${drawn.paths} paths, ${drawn.size} chars of geometry`);
-  check('the room carries its own colour', drawn.hue === marks[0].split('/')[3], `hue ${drawn.hue}`);
-  const distinct = await A.page.evaluate(() => {
-    const seen = new Set();
-    for (let i = 0; i < 500; i++) {
-      const b = new Uint8Array(8); crypto.getRandomValues(b);
-      const p = window.__pb.sigilParams(b);
-      seen.add([p.n, p.k, p.k2, p.hue].join('/'));
-    }
-    return seen.size;
-  });
-  check('different rooms look different', distinct > 480, `${distinct} distinct marks in 500 draws`);
-
   const t0 = Date.now();
   await Promise.all([waitPeer(A), waitPeer(B)]);
   check('handshake completed on both sides', true, `${Date.now() - t0} ms`);
@@ -250,86 +224,39 @@ async function main() {
   await sendAndExpect(A, B, code, 'markup in the payload is not executed');
   const injected = await B.page.evaluate(() => document.querySelectorAll('#inbox script').length);
   check('no script element created from received text', injected === 0);
-  const shown = await B.page.locator('#inbox .msg.in pre').first().innerText();
+  const shown = await B.page.locator('#inbox .msg pre').first().innerText();
   check('received text renders verbatim', shown.includes('alert(1)'));
 
-  /* --- 4b. the room as a place ------------------------------------ */
-  console.log('\n\x1b[1m4b. Presence, timeline and arrival\x1b[0m');
+  /* --- 4b. arriving unattended ------------------------------------ */
+  console.log('\n\x1b[1m4b. Arriving while the tab is unattended\x1b[0m');
   {
-    const seen = await Promise.all([A, B].map(m => m.page.evaluate(() => ({
-      me: document.getElementById('meName').innerText.trim(),
-      peer: document.getElementById('peerName').innerText.trim(),
-      state: document.getElementById('peerText').innerText.trim(),
-      live: document.getElementById('wire').classList.contains('live'),
-      here: document.getElementById('peer').classList.contains('here')
-    }))));
-    check('each machine names itself', seen.every(s => s.me.length > 0), seen.map(s => s.me).join(' / '));
-    check('the other machine is a presence, not a dot',
-      seen.every(s => s.state === 'here now' && s.here), seen[0].state);
-    check('the wire between them reads as live', seen.every(s => s.live));
-
-    // A rename is the one piece of identity the protocol carries, so prove it
-    // actually crosses rather than only changing the local label.
-    await B.page.locator('#nameEdit').click({ force: true });
-    await B.page.locator('#nameInput').fill('Windows VM');
-    await B.page.locator('#nameInput').press('Enter');
-    await B.page.waitForFunction(() => document.getElementById('meName').innerText.trim() === 'Windows VM');
-    await A.page.waitForFunction(
-      () => document.getElementById('peerName').innerText.trim() === 'Windows VM', null, { timeout: 20000 });
-    check('renaming a machine reaches the other side', true, 'A now sees "Windows VM"');
-
-    const tl = await A.page.evaluate(() => window.__pb.timeline().map(r => r.dir));
-    check('sent and received share one timeline', tl.includes('in') && tl.includes('out'), tl.join(','));
-    const ordered = await A.page.evaluate(() => {
-      const t = window.__pb.timeline().map(r => +r.m.at);
-      return t.every((v, i) => i === 0 || t[i - 1] >= v);
-    });
-    check('the timeline runs newest first', ordered);
-    const dirs = await A.page.evaluate(() =>
-      [...document.querySelectorAll('#inbox .msg')].map(e => (e.classList.contains('in') ? 'in' : 'out')));
-    check('both directions are rendered and labelled', dirs.includes('in') && dirs.includes('out'), dirs.join(','));
-    const state = await A.page.evaluate(() => window.__pb.S.sent[0] && window.__pb.S.sent[0].state);
-    check('a delivered paste says so in the timeline', state === 'delivered', String(state));
-
-    // Arrival while the tab is unattended. document.hasFocus() is stubbed
-    // because a background page's real focus state is not controllable, and
-    // "away" is precisely the branch under test.
-    await B.page.evaluate(() => { document.hasFocus = () => false; });
-    await sendAndExpect(A, B, 'this arrives while you are looking elsewhere', 'text arrives while the tab is unattended');
-    const away = await B.page.evaluate(() => ({
-      title: document.title,
-      unread: window.__pb.S.unread,
-      icon: (document.querySelector('link[rel=icon]') || {}).href || '',
-      copied: window.__pb.S.received[0].copied
-    }));
-    check('an unattended arrival is counted in the tab title', /^\(\d+\) Pushboard/.test(away.title), away.title);
-    check('the favicon is redrawn to carry the badge', away.icon.startsWith('data:image/png'), away.icon.slice(0, 22) + '…');
-    check('nothing touches the clipboard while you are away', away.copied === false);
-
+    // On a VDI this tab sits in the background all day, so the count in the
+    // tab title is the only signal that anything arrived. document.hasFocus()
+    // is stubbed because a background page's real focus state is not
+    // controllable, and "away" is precisely the branch under test.
     await B.ctx.grantPermissions(['clipboard-read', 'clipboard-write'], { origin: `http://127.0.0.1:${port}` });
     await B.page.bringToFront();
+    await B.page.evaluate(() => navigator.clipboard.writeText('SENTINEL-clipboard-must-not-change'));
+
+    await B.page.evaluate(() => { document.hasFocus = () => false; });
+    await sendAndExpect(A, B, 'this arrives while you are looking elsewhere', 'text arrives while the tab is unattended');
+    const away = await B.page.evaluate(() => ({ title: document.title, unread: window.__pb.S.unread }));
+    check('an unattended arrival is counted in the tab title', /^\(\d+\) Pushboard/.test(away.title), away.title);
+
     await B.page.evaluate(() => { document.hasFocus = () => true; window.dispatchEvent(new Event('focus')); });
     await B.page.waitForFunction(() => window.__pb.S.unread === 0, null, { timeout: 10000 });
-    const back = await B.page.evaluate(() => ({ title: document.title, copied: window.__pb.S.received[0].copied }));
-    check('coming back clears the count', !/^\(/.test(back.title), back.title);
-    check('the newest arrival lands on your clipboard', back.copied === true);
-    const clip = await B.page.evaluate(() => navigator.clipboard.readText().catch(() => ''));
-    check('and the clipboard really holds it', clip.includes('looking elsewhere'), JSON.stringify(clip.slice(0, 34)));
+    const back = await B.page.evaluate(() => document.title);
+    check('coming back to the tab clears the count', !/^\(/.test(back), back);
 
-    // The promise is a switch, not a policy: off means off.
-    // The switch is a styled label wrapping a visually-hidden checkbox, so the
-    // test clicks what a person clicks.
-    const autoCopySwitch = B.page.locator('label.switch:has(#autoCopy)');
-    await autoCopySwitch.click();
-    await B.page.waitForFunction(() => window.__pb.S.autoCopy === false);
-    await sendAndExpect(A, B, 'this one must stay off the clipboard', 'a further paste crosses with auto-copy off');
-    const off = await B.page.evaluate(() => ({ copied: window.__pb.S.received[0].copied }));
-    check('turning auto-copy off really stops it', off.copied === false);
-    const clip2 = await B.page.evaluate(() => navigator.clipboard.readText().catch(() => ''));
-    check('the clipboard still holds the earlier text', clip2.includes('looking elsewhere'), JSON.stringify(clip2.slice(0, 34)));
-    check('the choice is remembered', await B.page.evaluate(() => localStorage.getItem('pushboard.autocopy')) === '0');
-    await autoCopySwitch.click();
-    await B.page.waitForFunction(() => window.__pb.S.autoCopy === true);
+    // The app must never write the clipboard by itself, focused or not.
+    const clip = await B.page.evaluate(() => navigator.clipboard.readText().catch(() => ''));
+    check('nothing is ever put on the clipboard without a click',
+      clip === 'SENTINEL-clipboard-must-not-change', JSON.stringify(clip.slice(0, 40)));
+
+    await B.page.locator('#inbox .msg button').first().click();
+    await B.page.waitForFunction(
+      () => navigator.clipboard.readText().then(t => t.includes('looking elsewhere')), null, { timeout: 10000 });
+    check('the Copy button does put it there', true, 'copied on an explicit click');
   }
 
   /* --- 5. a big paste (multi-frame) ------------------------------ */
@@ -884,10 +811,7 @@ async function main() {
   console.log('\n\x1b[1m14. Forget & wipe\x1b[0m');
   const stored = await A.page.evaluate(() => localStorage.getItem('pushboard.phrase'));
   check('phrase is remembered when asked', stored === phrase.trim(), stored ? 'stored' : 'missing');
-  // Wiping asks in the page rather than through a native confirm(): the first
-  // click arms the button, the second one goes through.
-  await A.page.locator('#wipe').click();
-  await A.page.waitForSelector('#wipeConfirm:not(.hidden)', { timeout: 5000 });
+  A.page.once('dialog', d => d.accept());
   await A.page.locator('#wipe').click();
   await A.page.waitForSelector('#setup:not(.hidden)', { timeout: 20000 });
   const afterWipe = await A.page.evaluate(() => ({

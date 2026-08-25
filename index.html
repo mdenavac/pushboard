@@ -9,282 +9,88 @@
 <title>Pushboard</title>
 <link rel="icon" href="data:image/svg+xml,%3Csvg xmlns='http://www.w3.org/2000/svg' viewBox='0 0 16 16'%3E%3Crect width='16' height='16' rx='4' fill='%230b7'/%3E%3Cpath d='M4 8h8M8 4v8' stroke='%23fff' stroke-width='2' stroke-linecap='round'/%3E%3C/svg%3E">
 <style>
-/* ------------------------------------------------------------------ *
- * Pushboard is an instrument, and it is also a room. The palette is
- * graphite so the room reads as a physical space; exactly one accent
- * colour is spent, and only ever on life - connection, presence,
- * arrival, delivery. Everything else earns its place through spacing,
- * weight and rhythm. Each room additionally gets one hue of its own,
- * used only for its sigil, so your room never looks like anyone else's.
- * ------------------------------------------------------------------ */
 :root{
-  --bg:#0a0b0d; --surface:#121417; --raised:#191c21; --sunken:#0c0e11;
-  --line:#22262d; --line2:#2f343d;
-  --fg:#e9ecf1; --fg2:#aab2be; --dim:#79828f; --faint:#525a66;
-  --accent:#3ddc97; --accent-ink:#03150d; --accent-soft:rgba(61,220,151,.13);
-  --warn:#e8b93f; --err:#f0555a; --focus:#5b9cff;
-  --hue:158;
-  --room:hsl(var(--hue) 65% 64%);
-  --r:14px; --r-sm:9px;
-  --ease:cubic-bezier(.2,.8,.2,1);
-  --mono:ui-monospace,SFMono-Regular,"SF Mono",Menlo,Consolas,monospace;
-  --sans:ui-sans-serif,system-ui,-apple-system,"Segoe UI",Roboto,Helvetica,Arial,sans-serif;
+  --bg:#0d0f12; --panel:#15181d; --sunken:#0f1216; --line:#252a32; --line2:#333a45;
+  --fg:#e6e9ee; --dim:#8b939f; --faint:#5b636e;
+  --ok:#3ddc97; --warn:#e8b93f; --err:#f0555a; --focus:#5b9cff;
+  --mono:ui-monospace,SFMono-Regular,Menlo,Consolas,monospace;
 }
 *{box-sizing:border-box}
 html,body{margin:0;padding:0}
-html{-webkit-text-size-adjust:100%}
 body{
-  background:var(--bg); color:var(--fg); min-height:100vh;
-  font:14px/1.55 var(--sans);
-  -webkit-font-smoothing:antialiased; -moz-osx-font-smoothing:grayscale;
-  text-rendering:optimizeLegibility;
+  background:var(--bg); color:var(--fg);
+  font:14px/1.5 ui-sans-serif,system-ui,-apple-system,"Segoe UI",Roboto,Helvetica,Arial,sans-serif;
+  -webkit-font-smoothing:antialiased;
 }
-/* A faint wash so the page has a floor and a ceiling rather than just stopping. */
-body::before{
-  content:"";position:fixed;inset:0;pointer-events:none;z-index:0;
-  background:
-    radial-gradient(70rem 40rem at 50% -18rem, hsl(var(--hue) 60% 50% / .07), transparent 70%),
-    linear-gradient(180deg, transparent 60%, rgba(0,0,0,.45));
-}
-main{position:relative;z-index:1;max-width:700px;margin:0 auto;padding:22px 18px 40px;
-     min-height:100vh;display:flex;flex-direction:column}
+main{max-width:640px;margin:0 auto;padding:16px 16px 28px}
 .grow{flex:1 1 auto}
 .hidden{display:none !important}
-.sr{position:absolute;width:1px;height:1px;overflow:hidden;clip:rect(0 0 0 0);white-space:nowrap}
-code,kbd,.mono{font-family:var(--mono)}
-
-/* ----------------------------- type ------------------------------- */
-h1{font-size:15px;margin:0;letter-spacing:.14em;text-transform:uppercase;font-weight:600;color:var(--fg2)}
-h2{font-size:11px;margin:0 0 12px;color:var(--dim);text-transform:uppercase;letter-spacing:.13em;font-weight:600}
-p{margin:0 0 10px}
+.sr{position:absolute;width:1px;height:1px;overflow:hidden;clip:rect(0 0 0 0)}
+.mono{font-family:var(--mono)}
 .small{font-size:12px;color:var(--dim)}
-.tiny{font-size:11px;color:var(--faint);letter-spacing:.04em}
-strong{font-weight:600;color:var(--fg)}
-a{color:var(--accent);text-underline-offset:2px}
+h1{font-size:14px;font-weight:600;margin:0}
+p{margin:0 0 8px}
+a{color:var(--ok)}
 
-/* ---------------------------- header ------------------------------ */
-header{display:flex;align-items:center;gap:11px;margin-bottom:26px;flex-wrap:wrap}
-.mark{width:20px;height:20px;flex:none;opacity:.9}
-
-/* --------------------------- surfaces ----------------------------- */
-.panel{
-  background:linear-gradient(180deg,var(--surface),#101216);
-  border:1px solid var(--line);border-radius:var(--r);padding:18px;margin-bottom:14px;
-  box-shadow:0 1px 0 rgba(255,255,255,.025) inset, 0 8px 26px -18px #000;
-}
-
-/* ---------------------------- the room ---------------------------- */
-/* The room is the emotional centre: one mark, one name, two machines,
-   one live wire between them. Nothing else competes with it. */
-#room{padding:22px 18px 0;text-align:center;overflow:hidden}
-#sigilWrap{display:inline-block;line-height:0;position:relative;isolation:isolate}
-#sigilWrap::after{
-  content:"";position:absolute;inset:-16%;border-radius:50%;z-index:0;
-  background:radial-gradient(circle, hsl(var(--hue) 70% 55% / .18), transparent 68%);
-}
-#sigil{position:relative;z-index:1}
-#sigil{width:84px;height:84px;display:block}
-#sigil.forming{animation:formIn .85s var(--ease) both}
-@keyframes formIn{
-  from{opacity:0;transform:scale(.82) rotate(-22deg)}
-  60%{opacity:1}
-  to{opacity:1;transform:none}
-}
-#room.forming .machines,#room.forming .roomEyebrow,#room.forming #fpText,#room.forming .roomHint{
-  animation:riseIn .6s var(--ease) both;
-}
-#room.forming .roomEyebrow{animation-delay:.16s}
-#room.forming #fpText{animation-delay:.22s}
-#room.forming .roomHint{animation-delay:.30s}
-#room.forming .machines{animation-delay:.38s}
-@keyframes riseIn{from{opacity:0;transform:translateY(8px)}to{opacity:1;transform:none}}
-.roomEyebrow{font-size:10px;letter-spacing:.2em;text-transform:uppercase;color:var(--faint);margin:12px 0 5px}
-#fpText{
-  font-family:var(--mono);font-size:16px;letter-spacing:.06em;color:var(--fg);
-  display:inline-block;padding:1px 2px;
-}
-.roomHint{margin:7px 0 0;font-size:11.5px;color:var(--faint)}
-
-/* machines + wire */
-.machines{display:flex;align-items:flex-start;gap:12px;margin:22px 0 0;padding:0 2px}
-.machine{flex:0 0 auto;width:132px;text-align:center;position:relative}
-.machine .glyph{
-  width:44px;height:44px;margin:0 auto 9px;border-radius:12px;
-  background:var(--raised);border:1px solid var(--line2);
-  display:flex;align-items:center;justify-content:center;
-  font-size:19px;color:var(--dim);transition:border-color .3s var(--ease),color .3s var(--ease);
-}
-.machine.here .glyph{border-color:rgba(61,220,151,.4);color:var(--accent)}
-.machine .name{font-size:13px;color:var(--fg);font-weight:500;display:inline-flex;align-items:center;gap:5px}
-.machine .sub{display:flex;align-items:center;justify-content:center;gap:5px;margin-top:3px;font-size:11px;color:var(--faint)}
-#nameEdit{
-  background:none;border:0;padding:2px;color:var(--faint);cursor:pointer;border-radius:4px;
-  opacity:0;transition:opacity .2s var(--ease);font-size:11px;line-height:1;
-}
-#me:hover #nameEdit,#nameEdit:focus-visible{opacity:1}
-#nameInput{
-  width:112px;text-align:center;font:500 13px var(--sans);
-  background:var(--sunken);border:1px solid var(--focus);border-radius:6px;padding:2px 6px;color:var(--fg);
-}
-.wire{position:relative;flex:1 1 auto;height:2px;margin-top:21px;border-radius:2px;background:var(--line2);
-      transition:background .4s var(--ease)}
-.wire.live{background:linear-gradient(90deg,rgba(61,220,151,.14),rgba(61,220,151,.44),rgba(61,220,151,.14))}
-.wire .pulse{
-  position:absolute;top:50%;left:0;width:7px;height:7px;margin:-3.5px 0 0 -3.5px;border-radius:50%;
-  background:var(--accent);box-shadow:0 0 10px 1px var(--accent);opacity:0;
-}
-.wire.tx .pulse{animation:travelR .62s var(--ease)}
-.wire.rx .pulse{animation:travelL .62s var(--ease)}
-@keyframes travelR{0%{opacity:0;left:0}14%{opacity:1}86%{opacity:1}100%{opacity:0;left:100%}}
-@keyframes travelL{0%{opacity:0;left:100%}14%{opacity:1}86%{opacity:1}100%{opacity:0;left:0}}
-
-/* the room's own footer: link state, then the two switches that change how it behaves */
-.roomFoot{
-  display:flex;align-items:center;gap:10px;flex-wrap:wrap;
-  margin:20px -18px 0;padding:11px 18px;border-top:1px solid var(--line);
-  background:rgba(0,0,0,.22);
-}
-.switch{
-  display:inline-flex;align-items:center;gap:6px;font-size:11.5px;color:var(--dim);
-  cursor:pointer;user-select:none;padding:3px 8px;border-radius:999px;border:1px solid transparent;
-  transition:color .2s var(--ease),border-color .2s var(--ease),background .2s var(--ease);
-}
-.switch:hover{color:var(--fg2);border-color:var(--line2)}
-.switch input{position:absolute;opacity:0;width:0;height:0}
-.switch .box{
-  width:26px;height:15px;border-radius:999px;background:var(--line2);position:relative;flex:none;
-  transition:background .22s var(--ease);
-}
-.switch .box::after{
-  content:"";position:absolute;top:2px;left:2px;width:11px;height:11px;border-radius:50%;
-  background:var(--faint);transition:transform .22s var(--ease),background .22s var(--ease);
-}
-.switch input:checked + .box{background:var(--accent-soft)}
-.switch input:checked + .box::after{transform:translateX(11px);background:var(--accent)}
-.switch input:focus-visible + .box{outline:2px solid var(--focus);outline-offset:2px}
-
-/* --------------------------- controls ----------------------------- */
-label{display:block;font-size:12px;color:var(--dim);margin-bottom:7px}
-textarea,input[type=text]{
-  width:100%;background:var(--sunken);color:var(--fg);border:1px solid var(--line);
-  border-radius:var(--r-sm);padding:11px 13px;font:inherit;resize:vertical;
-  transition:border-color .18s var(--ease),box-shadow .18s var(--ease);
-}
-textarea::placeholder,input::placeholder{color:var(--faint)}
-textarea:focus,input[type=text]:focus{
-  outline:none;border-color:rgba(61,220,151,.45);box-shadow:0 0 0 3px var(--accent-soft);
-}
-textarea:focus-visible,input[type=text]:focus-visible{outline:none}
-#phrase{font-family:var(--mono);font-size:15px;letter-spacing:.03em}
-#compose{min-height:132px;font-family:var(--mono);font-size:13px;line-height:1.6}
-button{
-  background:var(--raised);color:var(--fg2);border:1px solid var(--line2);border-radius:var(--r-sm);
-  padding:8px 14px;font:500 13px var(--sans);cursor:pointer;
-  transition:background .16s var(--ease),border-color .16s var(--ease),color .16s var(--ease),transform .08s var(--ease);
-}
-button:hover:not(:disabled){background:#20242b;border-color:#3a404b;color:var(--fg)}
-button:active:not(:disabled){transform:translateY(1px)}
-button:focus-visible{outline:2px solid var(--focus);outline-offset:2px}
-button:disabled{opacity:.38;cursor:not-allowed}
-button.primary{background:var(--accent);border-color:var(--accent);color:var(--accent-ink);font-weight:600}
-button.primary:hover:not(:disabled){background:#54e8a8;border-color:#54e8a8;color:var(--accent-ink)}
-button.big{padding:11px 22px;font-size:14px}
-button.ghost{background:none;border-color:transparent;color:var(--dim);padding:6px 9px}
-button.ghost:hover:not(:disabled){background:var(--raised);border-color:var(--line);color:var(--fg)}
-button.danger{color:var(--err);border-color:transparent;background:none}
-button.danger:hover:not(:disabled){background:rgba(240,85,90,.09);border-color:rgba(240,85,90,.35);color:var(--err)}
-.row{display:flex;gap:9px;align-items:center;flex-wrap:wrap}
+header{display:flex;align-items:center;gap:8px;margin-bottom:12px}
+.panel{background:var(--panel);border:1px solid var(--line);border-radius:10px;padding:14px;margin-bottom:10px}
+.row{display:flex;gap:8px;align-items:center;flex-wrap:wrap}
 .spread{justify-content:space-between}
 
-/* ---------------------------- pairing ----------------------------- */
-/* Six words typed by hand are real labour. They are presented as
-   something worth handling, not as a debug string. */
-#setup{max-width:520px;width:100%;margin:auto auto 14px;padding:26px 24px}
-.setupHead{text-align:center;margin-bottom:20px}
-.setupHead h2{margin-bottom:8px}
-.setupHead p{font-size:12.5px;color:var(--dim);margin:0}
+label{display:block;font-size:12px;color:var(--dim);margin-bottom:6px}
+textarea,input[type=text]{
+  width:100%;background:var(--sunken);color:var(--fg);border:1px solid var(--line);
+  border-radius:8px;padding:9px 11px;font:inherit;resize:vertical;
+}
+textarea::placeholder,input::placeholder{color:var(--faint)}
+textarea:focus,input[type=text]:focus{outline:2px solid var(--focus);outline-offset:-1px;border-color:transparent}
+#phrase{font-family:var(--mono)}
+#compose{min-height:120px;font-family:var(--mono);font-size:13px}
+
+button{
+  background:#1c2027;color:var(--fg);border:1px solid var(--line2);border-radius:8px;
+  padding:6px 12px;font:13px/1.4 inherit;cursor:pointer;
+}
+button:hover:not(:disabled){background:#242a33}
+button:focus-visible{outline:2px solid var(--focus);outline-offset:2px}
+button:disabled{opacity:.4;cursor:not-allowed}
+button.primary{background:var(--ok);border-color:var(--ok);color:#04140d;font-weight:600}
+button.primary:hover:not(:disabled){background:#4ee6a6}
+button.danger{color:var(--err);border-color:transparent;background:none}
+button.danger:hover:not(:disabled){border-color:var(--err)}
+button.link{background:none;border-color:transparent;color:var(--dim);padding:6px 8px}
+button.link:hover:not(:disabled){color:var(--fg);background:none}
+
+.bar{display:flex;align-items:center;gap:6px;flex-wrap:wrap;margin-bottom:10px;font-size:12px;color:var(--dim)}
+.bar .sep{color:var(--faint)}
+.dot{width:6px;height:6px;border-radius:50%;background:var(--faint);flex:none}
+.dot.on{background:var(--ok)}
+.dot.warn{background:var(--warn)}
+.dot.err{background:var(--err)}
+
 .wordgrid{
-  display:grid;grid-template-columns:repeat(2,1fr);gap:7px;
-  background:var(--sunken);border:1px solid var(--line);border-radius:var(--r-sm);
-  padding:11px;margin-bottom:11px;
+  display:flex;flex-wrap:wrap;gap:6px;background:var(--sunken);border:1px solid var(--line);
+  border-radius:8px;padding:9px;margin-bottom:8px;
 }
-.word{
-  display:flex;align-items:baseline;gap:8px;font-family:var(--mono);font-size:15px;color:var(--fg);
-  background:var(--raised);border:1px solid var(--line);border-radius:7px;padding:6px 10px;
-  box-shadow:0 1px 0 rgba(255,255,255,.03) inset;
-}
-.word i{font-style:normal;font-size:10px;color:var(--faint);min-width:9px;font-variant-numeric:tabular-nums}
-#entropy{margin-left:auto}
+.word{font-family:var(--mono);font-size:15px;padding:2px 4px}
 
-/* ------------------------- what has crossed ----------------------- */
-#streamPanel{display:flex;flex-direction:column;min-height:0}
-.msg{
-  background:var(--surface);border:1px solid var(--line);border-left:2px solid var(--line2);
-  border-radius:var(--r-sm);padding:11px 13px;margin-bottom:9px;
-  animation:land .34s var(--ease) both;
-}
-.msg.in{border-left-color:var(--accent)}
-.msg .head{display:flex;align-items:center;gap:7px;margin-bottom:7px;font-size:11px;color:var(--faint)}
-.msg .dir{font-family:var(--mono);color:var(--dim)}
-.msg.in .dir{color:var(--accent)}
-.msg .state{margin-left:auto;display:inline-flex;align-items:center;gap:5px}
-.msg .state.ok{color:var(--accent)}
-.msg .state.warn{color:var(--warn)}
-.msg .state.err{color:var(--err)}
+.msg{background:var(--panel);border:1px solid var(--line);border-radius:8px;padding:10px 12px;margin-bottom:8px}
 .msg pre{
-  margin:0;white-space:pre-wrap;word-break:break-word;max-height:220px;overflow:auto;
-  font-family:var(--mono);font-size:12.5px;line-height:1.55;color:var(--fg);
+  margin:0;white-space:pre-wrap;word-break:break-word;max-height:240px;overflow:auto;
+  font-family:var(--mono);font-size:12.5px;line-height:1.5;
 }
-.msg.out pre{color:var(--fg2)}
-.msg .meta{display:flex;gap:8px;align-items:center;flex-wrap:wrap;margin-top:9px}
-.msg .meta button{padding:4px 10px;font-size:11.5px}
-.msg.fresh{border-color:rgba(61,220,151,.35);box-shadow:0 0 0 3px var(--accent-soft)}
-@keyframes land{from{opacity:0;transform:translateY(-7px) scale(.995)}to{opacity:1;transform:none}}
-.empty{text-align:center;padding:26px 10px;color:var(--faint);font-size:12.5px;line-height:1.7;
-       max-width:46ch;margin:0 auto}
-.empty b{display:block;color:var(--dim);font-weight:500;font-size:13px;margin-bottom:4px}
+.msg .meta{display:flex;gap:8px;align-items:center;flex-wrap:wrap;margin-top:8px}
 
-/* ----------------------------- notes ------------------------------ */
-.note{border-left:2px solid var(--line2);padding:3px 0 3px 11px;color:var(--dim);font-size:12.5px;margin:11px 0}
+.note{border-left:2px solid var(--line2);padding:2px 0 2px 9px;color:var(--dim);font-size:12.5px;margin:9px 0}
 .note.warn{border-color:var(--warn);color:#e9d09b}
 .note.err{border-color:var(--err);color:#f3aeb0}
-.note.ok{border-color:var(--accent);color:#a6ecca}
-.badge{
-  display:inline-flex;align-items:center;gap:6px;font-size:11px;padding:3px 9px;
-  border:1px solid var(--line);border-radius:999px;color:var(--dim);white-space:nowrap;
-}
-.dot{width:6px;height:6px;border-radius:50%;background:var(--faint);flex:none}
-.dot.on{background:var(--accent);box-shadow:0 0 0 3px var(--accent-soft)}
-.dot.warn{background:var(--warn);box-shadow:0 0 0 3px rgba(232,185,63,.14)}
-.dot.err{background:var(--err);box-shadow:0 0 0 3px rgba(240,85,90,.14)}
-.machine.here .dot.on{animation:breathe 3.4s ease-in-out infinite}
-@keyframes breathe{0%,100%{box-shadow:0 0 0 3px var(--accent-soft)}50%{box-shadow:0 0 0 6px rgba(61,220,151,.05)}}
+.note.ok{border-color:var(--ok);color:#a6ecca}
 
-/* --------------------------- diagnostics -------------------------- */
 table{border-collapse:collapse;width:100%;font-size:12.5px}
-td{padding:4px 8px 4px 0;vertical-align:top;border-bottom:1px solid var(--line)}
+td{padding:3px 8px 3px 0;vertical-align:top;border-bottom:1px solid var(--line)}
 td:first-child{color:var(--dim);white-space:nowrap;width:42%}
-summary{cursor:pointer;color:var(--dim);font-size:12.5px;user-select:none;list-style:none}
-summary::-webkit-details-marker{display:none}
-summary::before{content:"›";display:inline-block;margin-right:7px;transition:transform .18s var(--ease);color:var(--faint)}
-details[open] > summary::before{transform:rotate(90deg)}
-summary:hover{color:var(--fg2)}
-summary:focus-visible{outline:2px solid var(--focus);outline-offset:3px;border-radius:4px}
-#diagPanel{padding:14px 18px}
-
-/* ------------------------------ foot ------------------------------ */
-footer{margin-top:auto;padding-top:26px;text-align:center}
-
-@media (max-width:560px){
-  .machines{gap:8px}
-  .machine{width:104px}
-  .wordgrid{grid-template-columns:1fr}
-  #sigil{width:72px;height:72px}
-}
-@media (prefers-reduced-motion:reduce){
-  *,*::before,*::after{animation-duration:.001ms !important;animation-iteration-count:1 !important;
-                       transition-duration:.001ms !important}
-}
+summary{cursor:pointer;color:var(--dim);font-size:12.5px;user-select:none}
+summary:focus-visible{outline:2px solid var(--focus);outline-offset:2px}
 </style>
 </head>
 <body>
@@ -296,143 +102,83 @@ footer{margin-top:auto;padding-top:26px;text-align:center}
 
 <main>
   <header>
-    <svg class="mark" viewBox="0 0 24 24" fill="none" aria-hidden="true">
-      <rect x="1.5" y="1.5" width="21" height="21" rx="6.5" stroke="currentColor" stroke-opacity=".28"/>
-      <circle cx="7" cy="12" r="2.1" fill="currentColor" fill-opacity=".75"/>
-      <circle cx="17" cy="12" r="2.1" fill="currentColor" fill-opacity=".75"/>
-      <path d="M9.4 12h5.2" stroke="currentColor" stroke-opacity=".5" stroke-width="1.4" stroke-linecap="round"/>
-    </svg>
     <h1>Pushboard</h1>
-    <span class="tiny mono" id="verBadge"></span>
+    <span class="small mono" id="verBadge"></span>
     <span class="grow"></span>
-    <span class="badge" id="modeBadge" title="Where this page was loaded from"><span class="dot" id="modeDot"></span><span id="modeText">…</span></span>
+    <span class="small" id="modeBadge" title="Where this page was loaded from"><span id="modeText">…</span></span>
+    <span class="dot" id="modeDot"></span>
   </header>
 
-  <!-- ============ PAIRING ============ -->
   <section id="setup" class="panel">
-    <div class="setupHead">
-      <h2>Open a room</h2>
-      <p>Say the same six words on both machines and they will find each other.
-      The words never leave this page — they are stretched into a key that
-      encrypts everything, and into a private channel name only your two
-      machines can guess.</p>
-    </div>
-
     <div id="genBox">
-      <label>Your phrase</label>
+      <label>Phrase — type the same one on both machines</label>
       <div class="wordgrid" id="wordGrid" aria-live="polite"></div>
-      <div class="row" style="margin-bottom:14px">
-        <button type="button" id="regen" title="Draw six new words">↻ New words</button>
-        <button type="button" id="lenToggle" title="8 words gives a wider margin against a future attacker">Use 8</button>
+      <div class="row">
+        <button type="button" id="regen">New</button>
+        <button type="button" id="lenToggle">Use 8</button>
         <button type="button" id="copyPhrase">Copy</button>
-        <span class="tiny" id="entropy"></span>
+        <span class="grow"></span>
+        <span class="small" id="entropy"></span>
       </div>
-      <p class="small" style="text-align:center">Type these into Pushboard on your other machine.
-      Reading them aloud is fine — that is the point of words.</p>
     </div>
 
-    <details id="manualBox" style="margin:14px 0">
+    <details id="manualBox" style="margin:12px 0">
       <summary>I already have a phrase</summary>
-      <div style="margin-top:11px">
-        <label for="phrase">Phrase</label>
-        <input type="text" id="phrase" spellcheck="false" autocomplete="off" autocapitalize="off"
-               autocorrect="off" placeholder="six or more words separated by spaces">
-      </div>
+      <input type="text" id="phrase" spellcheck="false" autocomplete="off" autocapitalize="off"
+             autocorrect="off" placeholder="six or more words" style="margin-top:8px">
     </details>
 
-    <div class="row spread" style="margin-top:16px">
-      <label class="switch" style="margin:0">
-        <input type="checkbox" id="remember" checked><span class="box"></span>
-        <span>Remember on this device</span>
+    <div class="row spread">
+      <label class="row small" style="margin:0;cursor:pointer;gap:6px">
+        <input type="checkbox" id="remember" checked><span>Remember on this device</span>
       </label>
-      <button type="button" class="primary big" id="connect">Open the room</button>
+      <button type="button" class="primary" id="connect">Connect</button>
     </div>
     <div id="setupNote"></div>
   </section>
 
-  <!-- ============ THE ROOM ============ -->
   <section id="app" class="hidden">
-
-    <div class="panel" id="room">
-      <span id="sigilWrap"><svg id="sigil" viewBox="0 0 100 100" aria-hidden="true"></svg></span>
-      <p class="roomEyebrow">this room</p>
-      <div><span class="mono" id="fpText" title="Both machines must show these same three words and the same mark">…</span></div>
-      <p class="roomHint">Both machines show this mark and these words. If yours differ, you are not in the same room.</p>
-
-      <div class="machines">
-        <div class="machine here" id="me">
-          <div class="glyph" id="meGlyph">◐</div>
-          <div class="name" id="meNameRow"><span id="meName">This machine</span><button type="button" id="nameEdit" title="Rename this machine" aria-label="Rename this machine">✎</button></div>
-          <input type="text" id="nameInput" class="hidden" maxlength="24" spellcheck="false" aria-label="Name for this machine">
-          <div class="sub"><span class="dot on"></span><span>you</span></div>
-        </div>
-        <div class="wire" id="wire"><span class="pulse"></span></div>
-        <div class="machine" id="peer">
-          <div class="glyph" id="peerGlyph">○</div>
-          <div class="name" id="peerName">Other machine</div>
-          <div class="sub"><span class="dot" id="peerDot"></span><span id="peerText">waiting…</span></div>
-        </div>
-      </div>
-
-      <div class="roomFoot">
-        <span class="badge" title="The relay carrying your encrypted text"><span class="dot" id="connDot"></span><span id="connText">connecting…</span></span>
-        <span class="grow"></span>
-        <label class="switch" title="When you come back to this tab, the newest arrival is put on your clipboard, ready to paste">
-          <input type="checkbox" id="autoCopy"><span class="box"></span><span>Auto-copy</span>
-        </label>
-        <label class="switch" title="A soft chime when text arrives while you are elsewhere">
-          <input type="checkbox" id="soundOn"><span class="box"></span><span>Sound</span>
-        </label>
-      </div>
+    <div class="bar">
+      <span class="dot" id="connDot"></span><span id="connText">connecting…</span>
+      <span class="sep">·</span>
+      <span class="dot" id="peerDot"></span><span id="peerText">no peer</span>
+      <span class="grow"></span>
+      <span class="mono" id="fpText" title="Must match on both machines">…</span>
     </div>
 
     <div id="appNote"></div>
 
     <div class="panel">
       <textarea id="compose" spellcheck="false" autocomplete="off"
-        placeholder="Paste anything here, then send it across (⌘/Ctrl + Enter)"></textarea>
-      <div class="row spread" style="margin-top:11px">
-        <span class="tiny" id="composeInfo"></span>
-        <button type="button" class="primary" id="send" disabled>Send across</button>
+        placeholder="Paste here, then ⌘/Ctrl + Enter"></textarea>
+      <div class="row spread" style="margin-top:8px">
+        <span class="small" id="composeInfo"></span>
+        <button type="button" class="primary" id="send" disabled>Send</button>
       </div>
       <div id="sendStatus"></div>
     </div>
 
-    <div class="panel" id="streamPanel">
-      <div class="row spread" style="margin-bottom:12px">
-        <h2 style="margin:0">What has crossed</h2>
-        <button type="button" id="clearIn" class="ghost hidden">Clear</button>
-      </div>
-      <div id="inbox"></div>
+    <div id="inbox"></div>
+
+    <div class="row spread" style="margin-top:10px">
+      <button type="button" id="clearIn" class="link hidden">Clear</button>
+      <span class="grow"></span>
+      <button type="button" id="wipe" class="danger">Wipe</button>
     </div>
 
-    <details class="panel" id="diagPanel">
-      <summary>Diagnostics &amp; verification</summary>
-      <div style="margin-top:14px">
-        <div class="row" style="margin-bottom:12px">
-          <button type="button" id="runDiag">Run self-test</button>
-          <span class="small" id="diagStatus"></span>
-        </div>
-        <table id="diagTable"></table>
+    <details class="panel" id="diagPanel" style="margin-top:10px">
+      <summary>Diagnostics</summary>
+      <div class="row" style="margin:12px 0">
+        <button type="button" id="runDiag">Run self-test</button>
+        <span class="small" id="diagStatus"></span>
       </div>
+      <table id="diagTable"></table>
     </details>
-
-    <div class="row spread" style="margin-top:2px">
-      <span class="tiny">Nothing here is stored anywhere. Closing this tab ends it.</span>
-      <span class="row" style="gap:7px">
-        <span id="wipeConfirm" class="row hidden" style="gap:7px">
-          <span class="tiny" style="color:var(--err)">Dissolve this room?</span>
-          <button type="button" id="wipeNo" class="ghost">Keep it</button>
-        </span>
-        <button type="button" id="wipe" class="danger">Forget &amp; wipe</button>
-      </span>
-    </div>
   </section>
 
-  <footer>
-    <p class="tiny">End-to-end encrypted · nothing stored on any server ·
-    <span id="verFoot" class="mono"></span><span id="srcHash" class="mono"></span></p>
-  </footer>
+  <p class="small" style="text-align:center;margin-top:18px">
+    <span id="verFoot" class="mono"></span><span id="srcHash" class="mono"></span>
+  </p>
 </main>
 
 <script>
@@ -481,7 +227,7 @@ function relay() { return RELAYS[R]; }
  * ago, one just reloaded from the web - and "which build am I actually
  * testing?" is otherwise unanswerable at a glance. Bump this on every change.
  */
-var VERSION    = "1.2.0";
+var VERSION    = "1.3.0";
 var BUILT      = "2026-08-25";
 var PROTO      = 1;
 
@@ -587,7 +333,6 @@ var WORDS = "acid acorn acre acts afar affix aged agent agile aging agony ahead 
 
 /* ---------------------------- helpers ----------------------------- */
 var te = new TextEncoder(), td = new TextDecoder();
-var TAU = Math.PI * 2;
 var $ = function (id) { return document.getElementById(id); };
 
 function hex(u8) {
@@ -670,155 +415,6 @@ function fingerprintWords(fp) {
   return w.join(" ");
 }
 
-/* ------------------- the room's face, and its voice -----------------
- * A room you cannot recognise is not a place. The mark below is drawn
- * from the same HKDF output as the fingerprint words, so both machines
- * compute an identical figure from the phrase alone - nothing about it
- * is ever transmitted. Comparing one shape is faster and far less
- * error-prone than reading three words aloud, and the words remain for
- * when you need to say the check out loud.
- *
- * The figure is a modular rosette: n points on a circle, each joined to
- * point (i*k mod n). Tiny changes in n or k produce wildly different
- * figures, which is precisely what a fingerprint wants.
- */
-function sigilParams(fp) {
-  return {
-    n:   72 + (fp[0] % 49),                 // 72..120 points
-    k:   2  + (fp[1] % 23),                 // 2..24 multiplier
-    k2:  2  + (fp[2] % 17),
-    hue: Math.round(fp[3] * 360 / 256)
-  };
-}
-function rosette(n, k, r, c) {
-  var d = "", i, a, b;
-  for (i = 0; i < n; i++) {
-    a = (i / n) * TAU - Math.PI / 2;
-    b = ((i * k % n) / n) * TAU - Math.PI / 2;
-    d += "M" + (c + Math.cos(a) * r).toFixed(2) + " " + (c + Math.sin(a) * r).toFixed(2) +
-         "L" + (c + Math.cos(b) * r).toFixed(2) + " " + (c + Math.sin(b) * r).toFixed(2);
-  }
-  return d;
-}
-function svgEl(tag, attrs) {
-  var e = document.createElementNS("http://www.w3.org/2000/svg", tag);
-  for (var k in attrs) e.setAttribute(k, attrs[k]);
-  return e;
-}
-function drawSigil(fp) {
-  var p = sigilParams(fp);
-  S.hue = p.hue;
-  document.documentElement.style.setProperty("--hue", String(p.hue));
-  var svg = $("sigil");
-  if (!svg) return;
-  svg.innerHTML = "";
-  svg.appendChild(svgEl("circle", { cx: 50, cy: 50, r: 46, fill: "none",
-    stroke: "hsl(" + p.hue + " 55% 62% / .20)", "stroke-width": 1 }));
-  svg.appendChild(svgEl("path", { d: rosette(p.n, p.k2, 28, 50), fill: "none",
-    stroke: "hsl(" + p.hue + " 60% 60% / .30)", "stroke-width": .5 }));
-  svg.appendChild(svgEl("path", { d: rosette(p.n, p.k, 44, 50), fill: "none",
-    stroke: "hsl(" + p.hue + " 72% 66% / .92)", "stroke-width": .6,
-    "stroke-linecap": "round" }));
-  svg.classList.remove("forming");
-  void svg.getBoundingClientRect();          // restart the formation animation
-  svg.classList.add("forming");
-  setFavicon(p, 0);
-}
-
-/*
- * The favicon carries two jobs: say which room this tab is, and say that
- * something is waiting. On a VDI this tab sits in the background all day,
- * so the tab strip is the only surface the app actually owns.
- */
-function setFavicon(p, unread) {
-  var cv = document.createElement("canvas");
-  cv.width = cv.height = 32;
-  var x = cv.getContext("2d");
-  if (!x) return;
-  x.fillStyle = "#0a0b0d";
-  if (x.roundRect) { x.beginPath(); x.roundRect(0, 0, 32, 32, 8); x.fill(); }
-  else x.fillRect(0, 0, 32, 32);
-  var n = Math.min(p.n, 44);
-  x.strokeStyle = "hsl(" + p.hue + " 75% 66%)";
-  x.lineWidth = .5;
-  x.beginPath();
-  for (var i = 0; i < n; i++) {
-    var a = (i / n) * TAU, b = ((i * p.k % n) / n) * TAU;
-    x.moveTo(16 + Math.cos(a) * 12.5, 16 + Math.sin(a) * 12.5);
-    x.lineTo(16 + Math.cos(b) * 12.5, 16 + Math.sin(b) * 12.5);
-  }
-  x.stroke();
-  if (unread > 0) {
-    x.beginPath(); x.arc(24.5, 24.5, 7, 0, TAU);
-    x.fillStyle = "#0a0b0d"; x.fill();
-    x.beginPath(); x.arc(24.5, 24.5, 5.2, 0, TAU);
-    x.fillStyle = "#3ddc97"; x.fill();
-  }
-  var link = document.querySelector("link[rel=icon]");
-  if (!link) { link = document.createElement("link"); link.rel = "icon"; document.head.appendChild(link); }
-  try { link.href = cv.toDataURL("image/png"); } catch (e) {}
-}
-
-/* Which machine am I, and which one is over there. */
-function platformOf(s) {
-  s = s || "";
-  if (/mac/i.test(s))                 return { name: "Mac",      glyph: "\u2318", key: "mac" };
-  if (/win/i.test(s))                 return { name: "Windows",  glyph: "\u229E", key: "win" };
-  if (/iphone|ipad|ios/i.test(s))     return { name: "iPhone",   glyph: "\u25AD", key: "ios" };
-  if (/android/i.test(s))             return { name: "Android",  glyph: "\u25AD", key: "android" };
-  if (/linux|x11|cros/i.test(s))      return { name: "Linux",    glyph: "\u2317", key: "linux" };
-  return { name: "This machine", glyph: "\u25C6", key: "" };
-}
-function thisPlatform() {
-  var d = navigator.userAgentData;
-  return platformOf(((d && d.platform) || "") + " " + (navigator.userAgent || ""));
-}
-function glyphFor(key) { return platformOf(key).glyph; }
-
-/*
- * Sound is spent only on the one event you might otherwise miss: text
- * arriving while you are looking at something else. A rising fifth, quiet
- * and short - a notification, not an alarm. Synthesised rather than
- * embedded so the file stays one file and the CSP needs no media source.
- */
-var AC = null;
-function audioCtx() {
-  if (!S.sound) return null;
-  try {
-    var C = window.AudioContext || window.webkitAudioContext;
-    if (!C) return null;
-    AC = AC || new C();
-    if (AC.state === "suspended") AC.resume();
-    return AC;
-  } catch (e) { return null; }
-}
-function playArrival() {
-  var ac = audioCtx();
-  if (!ac) return;
-  var t0 = ac.currentTime;
-  [[784, 0], [1174.7, .085]].forEach(function (v) {
-    try {
-      var o = ac.createOscillator(), g = ac.createGain();
-      o.type = "sine"; o.frequency.value = v[0];
-      g.gain.setValueAtTime(.0001, t0 + v[1]);
-      g.gain.exponentialRampToValueAtTime(.085, t0 + v[1] + .014);
-      g.gain.exponentialRampToValueAtTime(.0001, t0 + v[1] + .40);
-      o.connect(g); g.connect(ac.destination);
-      o.start(t0 + v[1]); o.stop(t0 + v[1] + .44);
-    } catch (e) {}
-  });
-}
-
-/* Text crossing the room should look like it crossed the room. */
-function pulseWire(dir) {
-  var w = $("wire");
-  if (!w) return;
-  w.classList.remove("tx", "rx");
-  void w.getBoundingClientRect();
-  w.classList.add(dir);
-  setTimeout(function () { w.classList.remove(dir); }, 700);
-}
-
 /* ------------------------- phrase generation ----------------------- */
 function genPhrase(count) {
   var N = WORDS.length, limit = Math.floor(65536 / N) * N, out = [], buf, i, v;
@@ -843,10 +439,7 @@ var S = {
   inbound: new Map(),          // msgId -> {chunks, total, iv, from, timer, needs, bytes}
   outbox: new Map(),           // msgId -> {frames, to, timer, attempt, status}
   bufferedBytes: 0,
-  received: [], sent: [],       // one timeline, both directions
-  fpBytes: null, hue: 158,      // the room's own mark and colour
-  myName: "", unread: 0, autoCopy: true, sound: true, lastCopied: null,
-  myPlat: "", myGlyph: "\u25C6", lastSent: null, emptyLabel: "",
+  received: [], unread: 0,
   phraseWords: 6, remember: true,
   dayKey: "", daySpent: 0, probing: false,
   strangers: new Map(), lastStrangerHello: 0, done: new Map(),
@@ -881,8 +474,7 @@ function spendDay(r, n) {
   r.daySpent += n;
   try { localStorage.setItem("pushboard.day:" + r.host, today + ":" + r.daySpent); } catch (e) {}
   if (r.daySpent === DAY_WARN && RELAYS.length === 1) {
-    note("appNote", "warn", "You have used about " + DAY_WARN + " of the relay's " + DAY_LIMIT +
-      " messages allowed per day from this network. Sending may stop working until tomorrow.");
+    note("appNote", "warn", DAY_WARN + " of " + DAY_LIMIT + " daily messages used on this network.");
   }
 }
 function loadDay() {
@@ -983,18 +575,16 @@ function pauseRelay(r, until, isQuota, why) {
   var moved = (r === relay()) ? switchRelay() : true;
   if (moved) {
     if (RELAYS.length > 1) {
-      note("appNote", "warn", why + " Switched to " + relay().host + " — nothing was lost.");
+      note("appNote", "warn", why + " Switched to " + relay().host + ".");
     }
   } else {
     // Every relay is refusing us. Only now is stopping the honest answer.
     Q.items.forEach(function (j) { if (j.meta.group) j.meta.group.aborted = true; });
     note("appNote", "err", RELAYS.every(function (x) { return x.quota; })
-      ? "Every relay's daily message limit has been used up from this network. " +
-        "Sending will work again after " + new Date(midnightUTC()).toUTCString().replace(/ GMT$/, " UTC") +
-        ". Receiving is unaffected, and nothing you typed is lost."
-      : "No relay is accepting messages from this network right now. Pushboard has paused " +
-        "so the block is not made worse. Receiving still works, and nothing you sent was lost — " +
-        "the text stays in the box.");
+      ? "Every relay's daily limit is used up on this network. Sending resumes after " +
+        new Date(midnightUTC()).toUTCString().replace(/ GMT$/, " UTC") + ". Receiving still works."
+      : "No relay is accepting messages from this network. Sending paused; receiving still works. " +
+        "Your text stays in the box.");
   }
   renderThrottle();
 }
@@ -1018,16 +608,15 @@ function breakerOpen() { return !anyRelayUsable(); }
 function pausedReason() {
   var soonest = Math.min.apply(null, RELAYS.map(function (r) { return r.openUntil; }));
   if (RELAYS.every(function (r) { return r.quota; })) {
-    return "Every relay's daily message allowance has been used up from this network. " +
-      "Sending resumes at midnight UTC. Your text is safe in the box.";
+    return "Sending paused — every relay's daily limit is used up. Resumes at midnight UTC.";
   }
-  return "Sending is paused for " + Math.ceil((soonest - Date.now()) / 60000) +
-    " more minute(s) — no relay is accepting messages from this network. Your text is safe in the box.";
+  return "Sending paused for " + Math.ceil((soonest - Date.now()) / 60000) +
+    " more minute(s) — no relay is accepting messages from this network.";
 }
 function onQuotaExhausted(r) {
   r.daySpent = Math.max(r.daySpent, DAY_LIMIT);
   pauseRelay(r, midnightUTC(), true,
-    r.host + " has used up its daily message allowance for this network.");
+    r.host + " daily limit reached.");
 }
 /*
  * GET /v1/health is the one endpoint ntfy does NOT put behind its rate limiter
@@ -1245,7 +834,7 @@ async function sendHello() {
   if (!S.hsKey || !S.myPubB64) return;
   S.lastHelloAt = Date.now();
   var id = randId(12);
-  var body = te.encode(JSON.stringify({ pub: S.myPubB64, alg: S.alg, nm: S.myName, pf: S.myPlat }));
+  var body = te.encode(JSON.stringify({ pub: S.myPubB64, alg: S.alg }));
   var f = await sealFrame("hello", "", S.hsKey, body, id, 1);
   await enqueue(envelope({ typ: "hello", id: id, to: "", n: 0, total: 1, iv: f.iv, d: f.d }), null, CONTROL);
 }
@@ -1256,14 +845,9 @@ async function onHello(env, plain) {
   if (!info || typeof info.pub !== "string" || typeof info.alg !== "string") return;
   if (info.pub.length > 200) return;
 
-  var peer = S.peers.get(env.from) || { pub: "", alg: "", key: null, lastSeen: 0, skew: 0, pubSeenAt: 0, name: "", plat: "" };
+  var peer = S.peers.get(env.from) || { pub: "", alg: "", key: null, lastSeen: 0, skew: 0, pubSeenAt: 0 };
   peer.lastSeen = Date.now();
   peer.skew = Date.now() - (typeof env.t === "number" ? env.t : Date.now());
-  // A name is cosmetic, so it is treated as hostile input and clamped hard;
-  // it is also refreshed on every hello, not just on rekey, so a rename on
-  // the other machine shows up here without waiting for a new session.
-  if (typeof info.nm === "string" && info.nm.length <= 24) peer.name = info.nm.replace(/\s+/g, " ").trim();
-  if (typeof info.pf === "string" && info.pf.length <= 12) peer.plat = info.pf;
   var isNew = peer.pub !== info.pub;
   S.peers.set(env.from, peer);
 
@@ -1278,7 +862,7 @@ async function onHello(env, plain) {
       // learned of them is guaranteed to have been delivered.
       if (S.lastHelloAt < peer.pubSeenAt) sendHello();
     } catch (e) {
-      note("appNote", "err", "Could not agree a key with the other machine: " + e.message);
+      note("appNote", "err", "Key agreement failed: " + e.message);
     }
   }
   renderPeer();
@@ -1442,7 +1026,7 @@ function onChunk(env, peer) {
 async function requestRepair(id, rec, peer) {
   if (rec.needs >= MAX_NEEDS) {
     dropInbound(id, rec);
-    note("appNote", "err", "An incoming message arrived incomplete and could not be repaired.");
+    note("appNote", "err", "An incoming message arrived incomplete.");
     return;
   }
   rec.needs++;
@@ -1482,7 +1066,7 @@ async function finishInbound(id, rec, peer) {
     rememberDone(id);
     await sendAck(id, rec.from, peer);
   } catch (e) {
-    note("appNote", "err", "A message failed to decrypt and was discarded.");
+    note("appNote", "err", "A message failed to decrypt.");
   }
 }
 async function sendAck(ref, to, peer) {
@@ -1524,7 +1108,7 @@ async function onAck(env, peer) {
   var pending = 0;
   S.outbox.forEach(function (o) { if (o.group === out.group) pending++; });
   if (pending === 0) {
-    setSendStatus("ok", "Delivered — the other machine has it.");
+    setSendStatus("ok", "Delivered");
     // Only clear the box if it still holds the text that was just delivered. A
     // paced paste can take minutes to confirm, and the user may well have typed
     // the next thing meanwhile; silently deleting it would break the promise
@@ -1541,7 +1125,7 @@ async function onNeed(env, peer) {
   catch (e) { return; }
   var out = S.outbox.get(info && info.ref);
   if (!out || !Array.isArray(info.miss)) return;
-  setSendStatus("warn", "Other machine missed " + info.miss.length + " part(s) — resending.");
+  setSendStatus("warn", "Resending " + info.miss.length + " part(s)…");
   info.miss.slice(0, MAX_CHUNKS).forEach(function (n) {
     n = n | 0;
     if (n >= 0 && n < out.frames.length) enqueue(out.frames[n]);
@@ -1566,9 +1150,8 @@ function nudgePeer() {
 async function sendText(text) {
   if (breakerOpen()) { setSendStatus("err", pausedReason()); return; }
   var peers = onlinePeers();
-  if (!peers.length) { setSendStatus("err", "No peer online — nothing was sent."); return; }
+  if (!peers.length) { setSendStatus("err", "Not sent — no peer."); return; }
 
-  trackSent(text);
   setSendStatus("info", "Encrypting…");
   var packed = pad(await gzip(te.encode(text)));
 
@@ -1576,10 +1159,10 @@ async function sendText(text) {
   // count is known before sealing - which matters, because it is authenticated.
   var b64Chars = Math.ceil((packed.length + 16) * 4 / 3);
   var total = Math.max(1, Math.ceil(b64Chars / CHUNK_CHARS));
-  if (total > MAX_CHUNKS) { setSendStatus("err", "That is too large to send in one go."); return; }
+  if (total > MAX_CHUNKS) { setSendStatus("err", "Too large to send in one go."); return; }
 
   var group = { failed: 0, sentOk: 0, done: 0, total: total * peers.length, aborted: false, text: text };
-  if (total > 1) setSendStatus("info", "Sending 0/" + group.total + "… (large pastes are paced to stay inside the relay's limit)");
+  if (total > 1) setSendStatus("info", "Sending 0/" + group.total + "…");
   var ids = [];
 
   for (var pi = 0; pi < peers.length; pi++) {
@@ -1589,11 +1172,11 @@ async function sendText(text) {
   if (!group.sentOk && group.failed) {
     ids.forEach(function (i) { var o = S.outbox.get(i); if (o && o.timer) clearTimeout(o.timer); S.outbox.delete(i); });
     setSendStatus("err", breakerOpen() ? pausedReason()
-      : "Could not reach the relay — " + group.failed + " part(s) rejected. Your text is still here; press Send to try again.");
+      : "Relay unreachable — " + group.failed + " part(s) rejected. Press Send to retry.");
   } else if (group.failed) {
-    setSendStatus("warn", "Sent, but " + group.failed + " part(s) were rejected. Waiting for confirmation…");
+    setSendStatus("warn", group.failed + " part(s) rejected — waiting for confirmation…");
   } else {
-    setSendStatus("info", "Sent — waiting for confirmation…");
+    setSendStatus("info", "Waiting for confirmation…");
   }
 }
 
@@ -1620,8 +1203,8 @@ async function sendToPeer(to, packed, total, group, ids) {
         if (queueBusy()) setSendStatus("info", "Sending " + group.done + "/" + group.total + "…");
       },
       onRetry: function (st, wait) {
-        setSendStatus("warn", "Relay is pacing us" + (st ? " (" + st + ")" : "") +
-          " — retrying part " + (group.done + 1) + " of " + group.total + " in " + Math.round(wait / 1000) + "s. Nothing is lost.");
+        setSendStatus("warn", "Relay pacing" + (st ? " (" + st + ")" : "") + " — retrying part " +
+          (group.done + 1) + "/" + group.total + " in " + Math.round(wait / 1000) + "s.");
       }
     }, BULK);
   }));
@@ -1653,11 +1236,11 @@ function armAckTimer(id, out) {
     if (queueBusy()) { armAckTimer(id, out); return; }
     if (out.attempt >= 2 || onlinePeers().indexOf(out.to) === -1) {
       S.outbox.delete(id);
-      setSendStatus("err", "Not confirmed by the other machine. Your text is still in the box — press Send to try again.");
+      setSendStatus("err", "Not confirmed. Text kept — press Send to retry.");
       return;
     }
     out.attempt++;
-    setSendStatus("warn", "No confirmation yet — resending…");
+    setSendStatus("warn", "Resending…");
     out.frames.forEach(function (f) { enqueue(f, null, BULK); });
     armAckTimer(id, out);
   }, ACK_WAIT_MS);
@@ -1703,57 +1286,17 @@ function setConn(state, text) {
 }
 function renderPeer() {
   var on = onlinePeers();
-  var here = on.length > 0;
-  var p = here ? S.peers.get(on[0]) : null;
-
-  $("peerDot").className = "dot" + (here ? " on" : "");
-  $("peer").classList.toggle("here", here);
-  $("wire").classList.toggle("live", here);
-
-  var nm = on.length > 1 ? on.length + " machines"
-         : (p && p.name) ? p.name
-         : here ? "Other machine" : "Other machine";
-  $("peerName").textContent = nm;
-  $("peerGlyph").textContent = here ? glyphFor((p && p.plat) || nm) : "\u25CB";
-  $("peerText").textContent = on.length === 0 ? "waiting\u2026" : on.length === 1 ? "here now" : "all here";
-
+  $("peerDot").className = "dot" + (on.length ? " on" : "");
+  $("peerText").textContent = on.length === 0 ? "waiting for other machine"
+    : on.length === 1 ? "peer connected" : on.length + " peers";
   var skewed = false;
   S.peers.forEach(function (p) { if (Math.abs(p.skew) > 60000) skewed = true; });
-  if (skewed) note("appNote", "warn", "The two machines' clocks differ by more than a minute. Everything still works, but check the VM's clock.");
-  // The empty state names the machine you are waiting on, so it has to be
-  // redrawn when that name arrives - but only while it is the empty state.
-  if (!S.received.length && !S.sent.length && S.emptyLabel !== peerLabel()) renderInbox();
+  if (skewed) note("appNote", "warn", "Clocks differ by over a minute — check the VM's clock.");
   updateSendEnabled();
-}
-function renderMe() {
-  $("meName").textContent = S.myName;
-  $("meGlyph").textContent = S.myGlyph;
 }
 function setSendStatus(kind, text) {
   note("sendStatus", kind === "info" ? "" : kind, text);
-  /*
-   * The timeline entry mirrors whatever the status line already says, so the
-   * two can never disagree. `live` closes the entry on the first terminal
-   * state, which is what stops a later guard-clause error - from a send that
-   * never started - relabelling a paste that was already delivered.
-   */
-  var rec = S.lastSent;
-  if (rec && rec.live) {
-    rec.kind = kind === "info" ? "" : kind;
-    rec.state = shortState(kind, text);
-    if (kind === "ok" || kind === "err") rec.live = false;
-    renderInbox();
-  }
   if (kind === "ok" || kind === "err") setSendBusy(false);
-}
-function shortState(kind, text) {
-  if (kind === "ok")   return "delivered";
-  if (kind === "err")  return "not delivered";
-  if (kind === "warn") return "retrying";
-  var m = /^Sending (\d+\/\d+)/.exec(text || "");
-  if (m) return "sending " + m[1];
-  if (/^Sent/.test(text || "")) return "waiting for confirmation";
-  return "encrypting";
 }
 /*
  * Busy has to live in S. When it lived only in the DOM's disabled property,
@@ -1763,7 +1306,7 @@ function shortState(kind, text) {
  */
 function setSendBusy(b) {
   S.sending = b;
-  $("send").textContent = b ? "Sending\u2026" : "Send across";
+  $("send").textContent = b ? "Sending…" : "Send";
   updateSendEnabled();
 }
 function canSend() {
@@ -1787,123 +1330,42 @@ function showIncomingProgress(rec) {
   note("appNote", "", "Receiving… " + rec.got + "/" + rec.total + " parts");
 }
 function addReceived(text) {
-  var item = { text: text, at: new Date(), copied: false, fresh: true };
+  var item = { text: text, at: new Date() };
   S.received.unshift(item);
   if (S.received.length > 10) S.received.length = 10;
-
-  pulseWire("rx");
   renderInbox();
-
-  /*
-   * "Away" is deliberately stricter than document.hidden: a visible tab in an
-   * unfocused window is still a tab you are not looking at, and - decisively -
-   * Chrome refuses clipboard writes without document focus, so the two
-   * conditions have to agree or auto-copy would silently fail half the time.
-   */
-  if (isAway()) { S.unread++; refreshBadge(); playArrival(); }
-  else maybeAutoCopy();
-
-  setTimeout(function () { item.fresh = false; renderInbox(); }, 3400);
+  // A backgrounded tab is the normal case on a VDI, so the count in the tab
+  // title is the only signal that something arrived.
+  if (isAway()) { S.unread++; updateTitle(); }
 }
 function isAway() { return document.hidden || !document.hasFocus(); }
-
-function trackSent(text) {
-  var rec = { text: text, at: new Date(), state: "encrypting", kind: "", live: true };
-  S.sent.unshift(rec);
-  if (S.sent.length > 10) S.sent.length = 10;
-  S.lastSent = rec;
-  pulseWire("tx");
-  renderInbox();
-  return rec;
-}
-
-function maybeAutoCopy() {
-  if (!S.autoCopy || !S.received.length) return;
-  var item = S.received[0];
-  if (item.copied || !document.hasFocus()) return;
-  if (!(navigator.clipboard && navigator.clipboard.writeText)) return;
-  navigator.clipboard.writeText(item.text).then(function () {
-    item.copied = true;
-    renderInbox();
-  }, function () {
-    // Chrome can still refuse (no focus, permissions policy). The Copy button
-    // remains, so this is a missing nicety, not a failure worth announcing.
-  });
-}
 function onPresent() {
-  if (S.unread) { S.unread = 0; refreshBadge(); }
-  maybeAutoCopy();
-}
-function refreshBadge() {
-  updateTitle();
-  if (S.fpBytes) setFavicon(sigilParams(S.fpBytes), S.unread);
+  if (S.unread) { S.unread = 0; updateTitle(); }
 }
 function updateTitle() {
   document.title = (S.unread > 0 ? "(" + S.unread + ") " : "") + "Pushboard v" + VERSION;
 }
-
-/*
- * One timeline, both directions. Two machines in a room do not keep separate
- * ledgers of what each said; seeing your own pastes alongside the arrivals is
- * what makes the page a record of the session rather than a pair of forms.
- */
-function timeline() {
-  var all = [];
-  S.received.forEach(function (m) { all.push({ dir: "in", m: m }); });
-  S.sent.forEach(function (m) { all.push({ dir: "out", m: m }); });
-  all.sort(function (a, b) { return b.m.at - a.m.at; });
-  return all.slice(0, 14);
-}
-function peerLabel() {
-  var on = onlinePeers();
-  var p = on.length ? S.peers.get(on[0]) : null;
-  return (p && p.name) || "the other machine";
-}
 function renderInbox() {
   var box = $("inbox");
-  var items = timeline();
   box.innerHTML = "";
-  $("clearIn").classList.toggle("hidden", items.length === 0);
-
-  if (!items.length) {
-    var e = document.createElement("div");
-    e.className = "empty";
-    S.emptyLabel = peerLabel();
-    var b = document.createElement("b");
-    b.textContent = "Nothing has crossed yet.";
-    var t = document.createTextNode("Paste something above and it will appear on " + S.emptyLabel +
-      " in about a second.\u00A0Everything here lives in memory only \u2014 it is gone when you close this tab.");
-    e.appendChild(b); e.appendChild(t);
-    box.appendChild(e);
+  $("clearIn").classList.toggle("hidden", S.received.length === 0);
+  if (!S.received.length) {
+    var p = document.createElement("p");
+    p.className = "small";
+    p.textContent = "Nothing received yet.";
+    box.appendChild(p);
     return;
   }
-
-  items.forEach(function (row) {
-    var m = row.m, inbound = row.dir === "in";
-    var wrap = document.createElement("div");
-    wrap.className = "msg " + row.dir + (inbound && m.fresh ? " fresh" : "");
-
-    var head = document.createElement("div"); head.className = "head";
-    var dir = document.createElement("span"); dir.className = "dir";
-    dir.textContent = inbound ? "\u2190" : "\u2192";
-    var who = document.createElement("span");
-    who.textContent = inbound ? "arrived" : "sent";
-    var state = document.createElement("span");
-    state.className = "state" + (inbound ? (m.copied ? " ok" : "") : (m.kind ? " " + m.kind : m.state === "delivered" ? " ok" : ""));
-    state.textContent = inbound ? (m.copied ? "\u2713 on your clipboard" : "") : m.state;
-    head.appendChild(dir); head.appendChild(who); head.appendChild(state);
-
-    var pre = document.createElement("pre");
-    pre.textContent = m.text;                 // textContent: never parsed as markup
-
+  S.received.forEach(function (item) {
+    var wrap = document.createElement("div"); wrap.className = "msg";
+    var pre = document.createElement("pre"); pre.textContent = item.text;   // textContent: never parsed as markup
     var meta = document.createElement("div"); meta.className = "meta";
     var btn = document.createElement("button"); btn.type = "button"; btn.textContent = "Copy";
-    btn.addEventListener("click", function () { m.copied = true; copyText(m.text, btn); });
-    var info = document.createElement("span"); info.className = "tiny";
-    info.textContent = m.at.toLocaleTimeString() + " · " + m.text.length.toLocaleString() + " characters";
+    btn.addEventListener("click", function () { copyText(item.text, btn); });
+    var info = document.createElement("span"); info.className = "small";
+    info.textContent = item.at.toLocaleTimeString() + " · " + item.text.length.toLocaleString() + " chars";
     meta.appendChild(btn); meta.appendChild(info);
-
-    wrap.appendChild(head); wrap.appendChild(pre); wrap.appendChild(meta);
+    wrap.appendChild(pre); wrap.appendChild(meta);
     box.appendChild(wrap);
   });
 }
@@ -1959,7 +1421,7 @@ async function startSession(phrase) {
 async function startSessionInner(phrase) {
   var norm = normalisePhrase(phrase);
   var words = norm.split(" ").filter(Boolean);
-  if (words.length < 4) { note("setupNote", "err", "Use at least four words — six is the default for a reason."); return; }
+  if (words.length < 4) { note("setupNote", "err", "Use at least four words."); return; }
 
   note("setupNote", "", "Deriving keys…");
   $("connect").disabled = true;
@@ -1968,8 +1430,7 @@ async function startSessionInner(phrase) {
     var salt = new Uint8Array(0);
     S.topic = "pb" + hex(await hkdf(S.master, salt, "topic", 16));
     S.hsKey = await aesKey(await hkdf(S.master, salt, "hs", 32));
-    S.fpBytes = await hkdf(S.master, salt, "fp", 8);
-    S.fp = fingerprintWords(S.fpBytes);
+    S.fp = fingerprintWords(await hkdf(S.master, salt, "fp", 8));
     await initKeys();
   } catch (e) {
     note("setupNote", "err", "Could not derive keys: " + e.message);
@@ -1983,16 +1444,7 @@ async function startSessionInner(phrase) {
   $("setup").classList.add("hidden");
   $("app").classList.remove("hidden");
   $("fpText").textContent = S.fp;
-  // The room forms: its mark draws itself, then the two machines settle in.
-  // Nothing is faked - this is the entrance, not a progress bar.
-  drawSigil(S.fpBytes);
-  renderMe();
   renderInbox();
-  refreshBadge();
-  var room = $("room");
-  room.classList.remove("forming");
-  void room.getBoundingClientRect();
-  room.classList.add("forming");
   S.wsState = "ready";
   S.wantOpen = true;
   loadPace();
@@ -2017,14 +1469,14 @@ async function startSessionInner(phrase) {
         r.openUntil = 0; r.quota = false; r.fails = 0;
         if (wasStuck) {
           R = i; loadPace();
-          note("appNote", "ok", r.host + " is reachable again — sending has resumed.");
+          note("appNote", "ok", r.host + " reachable again — sending resumed.");
           wasStuck = false;
         }
       } else {
         r.openUntil = Date.now() + BREAKER_MS;
         if (wasStuck) {
-          note("appNote", "warn", "No relay is accepting messages from this network yet. Waiting another " +
-            Math.round(BREAKER_MS / 60000) + " minutes. Receiving is unaffected.");
+          note("appNote", "warn", "No relay accepting yet — waiting another " +
+            Math.round(BREAKER_MS / 60000) + " minutes.");
           wasStuck = false;
         }
       }
@@ -2038,7 +1490,6 @@ function wipe() {
   wsClose();
   try {
     localStorage.removeItem("pushboard.phrase");
-    localStorage.removeItem("pushboard.name");
     RELAYS.forEach(function (r) {
       localStorage.removeItem("pushboard.pace:" + r.host);
       localStorage.removeItem("pushboard.day:" + r.host);
@@ -2048,7 +1499,7 @@ function wipe() {
   S.peers.clear(); S.inbound.forEach(function (r) { if (r.timer) clearTimeout(r.timer); });
   S.inbound.clear();
   S.outbox.forEach(function (o) { if (o.timer) clearTimeout(o.timer); });
-  S.outbox.clear(); S.received = []; S.sent = []; S.lastSent = null; S.unread = 0;
+  S.outbox.clear(); S.received = []; S.unread = 0;
   S.seen.clear(); S.seenQ = []; S.bufferedBytes = 0;
   S.strangers.clear(); S.done.clear(); S.diagWaiters.clear();
   S.timers.forEach(clearInterval); S.timers.length = 0;
@@ -2064,7 +1515,7 @@ function diagRow(t, k, v, good) {
   var tr = document.createElement("tr");
   var a = document.createElement("td"); a.textContent = k;
   var b = document.createElement("td"); b.textContent = v;
-  if (good === true) b.style.color = "var(--accent)";
+  if (good === true) b.style.color = "var(--ok)";
   if (good === false) b.style.color = "var(--err)";
   tr.appendChild(a); tr.appendChild(b); t.appendChild(tr);
 }
@@ -2137,53 +1588,6 @@ async function runDiagnostics() {
 }
 
 /* ------------------------------ boot ------------------------------- */
-/* ------------------- identity and preferences ---------------------- */
-function loadIdentity() {
-  var p = thisPlatform();
-  S.myPlat = p.key;
-  S.myGlyph = p.glyph;
-  var saved = "";
-  try { saved = localStorage.getItem("pushboard.name") || ""; } catch (e) {}
-  S.myName = saved || p.name;
-}
-function loadPrefs() {
-  var get = function (k, dflt) {
-    try { var v = localStorage.getItem(k); return v === null ? dflt : v === "1"; } catch (e) { return dflt; }
-  };
-  S.autoCopy = get("pushboard.autocopy", true);
-  S.sound    = get("pushboard.sound", true);
-  $("autoCopy").checked = S.autoCopy;
-  $("soundOn").checked  = S.sound;
-}
-function savePref(k, v) { try { localStorage.setItem(k, v ? "1" : "0"); } catch (e) {} }
-
-function beginRename() {
-  var inp = $("nameInput");
-  inp.value = S.myName;
-  inp.classList.remove("hidden");
-  $("meNameRow").classList.add("hidden");
-  inp.focus(); inp.select();
-}
-function commitRename(save) {
-  var inp = $("nameInput");
-  if (inp.classList.contains("hidden")) return;
-  if (save) {
-    var v = inp.value.replace(/\s+/g, " ").trim().slice(0, 24);
-    S.myName = v || thisPlatform().name;
-    try {
-      if (v) localStorage.setItem("pushboard.name", S.myName);
-      else localStorage.removeItem("pushboard.name");
-    } catch (e) {}
-    renderMe();
-    renderInbox();
-    // One publish, and only because a person asked for it: the other machine
-    // has no other way to learn the new name.
-    if (S.wantOpen && openSockets()) sendHello();
-  }
-  inp.classList.add("hidden");
-  $("meNameRow").classList.remove("hidden");
-}
-
 function showVersion() {
   var v = "v" + VERSION;
   if ($("verBadge")) { $("verBadge").textContent = v; $("verBadge").title = "Pushboard " + v + ", built " + BUILT; }
@@ -2206,7 +1610,7 @@ async function showSourceHash() {
 
 function boot() {
   if (!window.crypto || !crypto.subtle || typeof CompressionStream !== "function") {
-    note("setupNote", "err", "This browser is missing WebCrypto or compression support. Use a current Chrome.");
+    note("setupNote", "err", "This browser lacks WebCrypto or compression. Use a current Chrome.");
     $("connect").disabled = true;
     return;
   }
@@ -2219,8 +1623,6 @@ function boot() {
     : "Anyone who can alter what this URL serves could alter this page. Save it locally and open the file for the strongest guarantee.";
 
   loadDay();
-  loadIdentity();
-  loadPrefs();
   renderPhrase(genPhrase(S.phraseWords));
   showVersion();
   showSourceHash();
@@ -2231,7 +1633,7 @@ function boot() {
     $("phrase").value = saved;
     $("manualBox").open = true;
     $("genBox").classList.add("hidden");
-    note("setupNote", "", "Using the phrase remembered on this device.");
+    note("setupNote", "", "Using the remembered phrase.");
   }
 
   $("regen").addEventListener("click", function () { renderPhrase(genPhrase(S.phraseWords)); });
@@ -2242,29 +1644,8 @@ function boot() {
   });
   $("copyPhrase").addEventListener("click", function (e) { copyText($("wordGrid").dataset.phrase || "", e.currentTarget); });
   $("remember").addEventListener("change", function (e) { S.remember = e.target.checked; });
-  // Opening the room is a click, which is also the only moment Chrome will let
-  // us create an AudioContext without a warning. Prime it here or the first
-  // arrival chime is silently dropped.
-  $("connect").addEventListener("click", function () { audioCtx(); startSession(currentPhrase()); });
-  $("phrase").addEventListener("keydown", function (e) { if (e.key === "Enter") { audioCtx(); startSession(currentPhrase()); } });
-
-  $("nameEdit").addEventListener("click", beginRename);
-  $("nameInput").addEventListener("keydown", function (e) {
-    if (e.key === "Enter") { e.preventDefault(); commitRename(true); }
-    else if (e.key === "Escape") { e.preventDefault(); commitRename(false); }
-  });
-  $("nameInput").addEventListener("blur", function () { commitRename(true); });
-
-  $("autoCopy").addEventListener("change", function (e) {
-    S.autoCopy = e.target.checked;
-    savePref("pushboard.autocopy", S.autoCopy);
-    if (S.autoCopy) maybeAutoCopy();
-  });
-  $("soundOn").addEventListener("change", function (e) {
-    S.sound = e.target.checked;
-    savePref("pushboard.sound", S.sound);
-    if (S.sound) playArrival();            // answer the switch with the sound itself
-  });
+  $("connect").addEventListener("click", function () { startSession(currentPhrase()); });
+  $("phrase").addEventListener("keydown", function (e) { if (e.key === "Enter") startSession(currentPhrase()); });
 
   $("compose").addEventListener("input", updateComposeInfo);
   $("compose").addEventListener("focus", nudgePeer);
@@ -2272,26 +1653,10 @@ function boot() {
     if ((e.metaKey || e.ctrlKey) && e.key === "Enter") { e.preventDefault(); doSend(); }
   });
   $("send").addEventListener("click", doSend);
-  $("clearIn").addEventListener("click", function () { S.received = []; S.sent = []; S.lastSent = null; renderInbox(); });
-
-  /*
-   * Wiping is the end of the room, so it asks once - in the page, in our own
-   * voice, rather than through an OS dialog that lands like an error.
-   */
-  var armed = 0;
-  function disarmWipe() {
-    armed = 0;
-    $("wipe").textContent = "Forget & wipe";
-    $("wipeConfirm").classList.add("hidden");
-  }
+  $("clearIn").addEventListener("click", function () { S.received = []; renderInbox(); });
   $("wipe").addEventListener("click", function () {
-    if (armed && Date.now() < armed) { wipe(); return; }
-    armed = Date.now() + 8000;
-    $("wipe").textContent = "Yes, dissolve it";
-    $("wipeConfirm").classList.remove("hidden");
-    setTimeout(function () { if (armed && Date.now() >= armed) disarmWipe(); }, 8100);
+    if (confirm("Forget the phrase on this device and clear everything on screen?")) wipe();
   });
-  $("wipeNo").addEventListener("click", disarmWipe);
   $("runDiag").addEventListener("click", runDiagnostics);
 
   // Reconnect any relay that is not currently up; leave the healthy ones alone.
@@ -2308,11 +1673,8 @@ function boot() {
     }
     if (!document.hidden) onPresent();
   });
-  // Focus matters on its own: a visible tab in a background window is still a
-  // tab you are not reading, and Chrome will not write the clipboard without it.
   window.addEventListener("focus", onPresent);
 
-  renderMe();
   updateComposeInfo();
   renderInbox();
 }
@@ -2320,9 +1682,9 @@ function boot() {
 function doSend() {
   var v = $("compose").value;
   if (!v) return;
-  if (v.length > MAX_INPUT) { setSendStatus("err", "Too long. Trim it below " + MAX_INPUT.toLocaleString() + " characters."); return; }
+  if (v.length > MAX_INPUT) { setSendStatus("err", "Too long — trim below " + MAX_INPUT.toLocaleString() + " characters."); return; }
   if (breakerOpen()) { setSendStatus("err", pausedReason()); return; }
-  if (!onlinePeers().length) { setSendStatus("err", "The other machine is not connected yet."); return; }
+  if (!onlinePeers().length) { setSendStatus("err", "No peer connected."); return; }
   setSendBusy(true);
   sendText(v).catch(function (e) { setSendStatus("err", "Send failed: " + e.message); });
 }
@@ -2337,8 +1699,6 @@ window.__pb = { S: S, Q: Q, sendText: sendText, genPhrase: genPhrase, deriveMast
                 onPushback: onPushback, insertControl: insertControl, queueBusy: queueBusy,
                 relayHealthy: relayHealthy, breakerOpen: breakerOpen, openSockets: openSockets,
                 relays: function () { return RELAYS; },
-                sigilParams: sigilParams, rosette: rosette, platformOf: platformOf,
-                timeline: timeline, addReceived: addReceived, isAway: isAway,
                 active: function () { return R; },
                 sock: function () { return relay().sock; },
                 relay: function () { return { http: relay().http, ws: relay().ws }; } };

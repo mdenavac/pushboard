@@ -16,36 +16,24 @@ redirection simply is not wired up.
 1. Open Pushboard on both machines.
 2. On the first, copy the six-word phrase it generates.
 3. On the second, open **“I already have a phrase”**, type the same words, press
-   **Open the room**.
-4. Both machines should now show **the same mark and the same three words**. That mark is
-   drawn from your key, not sent over the wire, so two matching marks mean two matching
-   keys. The other machine appears beside yours, by name, with a live wire between them.
-5. Type or paste, press **Send across** (or `⌘/Ctrl + Enter`). It crosses in about a second
-   and lands in **What has crossed** — one timeline holding both directions, so you can see
-   what you sent as well as what arrived.
-
-Each machine names itself from its platform (*Mac*, *Windows*), and you can rename yours by
-clicking the pencil beside it — the new name reaches the other side straight away.
+   **Connect**.
+4. Both machines now show **the same three words** in the corner. Those words are derived
+   from your key and never sent over the wire, so two matching sets mean two matching keys.
+5. Type or paste, press **Send** (or `⌘/Ctrl + Enter`). It crosses in about a second and
+   appears on the other machine with a **Copy** button.
 
 The version is shown next to the title, in the footer and in the browser tab, so when the two
 machines are running different copies — one saved locally, one just reloaded from the web —
 you can tell at a glance which build you are actually testing.
 
-### Arrivals, and your clipboard
+### Arrivals
 
-Two switches sit under the room, and both are remembered on the device:
+Pushboard never touches your clipboard on its own: every copy is your explicit click on the
+**Copy** button. There is no sound.
 
-| Switch | Default | What it does |
-| --- | --- | --- |
-| **Auto-copy** | on | The moment you come back to the Pushboard tab, the newest arrival is placed on your clipboard, ready to paste. Nothing is copied while you are away — Chrome only permits a clipboard write while the tab is focused, and it is the wrong moment anyway. |
-| **Sound** | on | A short chime when text arrives while you are looking at something else. Silent when you are already watching. |
-
-While the tab is in the background, an arrival also puts a count in the tab title and a dot
-on the favicon — on a VDI this tab sits behind everything all day, so the tab strip is the
-only surface the app can honestly claim.
-
-If you turn auto-copy off, Pushboard never touches your clipboard on its own and every copy
-is your explicit click on the **Copy** button, which is always there either way.
+While the tab is in the background, an arrival puts a count in the tab title — on a VDI this
+tab sits behind everything all day, so the tab strip is the only surface the app can honestly
+claim.
 
 ---
 
@@ -122,7 +110,7 @@ hostile, including the relay and the network.
 phrase ──PBKDF2-SHA256, 600 000 rounds──> master key (256-bit)
 master ──HKDF──> relay topic          (one-way; the relay cannot work back to your phrase)
 master ──HKDF──> handshake key
-master ──HKDF──> room fingerprint     (the three words *and* the mark shown on both screens)
+master ──HKDF──> room fingerprint     (the three words shown on both screens)
 
 per tab: an ephemeral X25519 key pair, held in RAM and never written down
   session key = HKDF( ECDH(mine, theirs) ‖ master , salt = the two public keys, sorted )
@@ -190,11 +178,9 @@ change to the hosted page cannot affect you.
 
 * Nothing is stored on any server; the relay is told to keep nothing, and this was verified.
 * Received text lives in JavaScript memory only. Reload or close the tab and it is gone.
-* `localStorage` holds only: your phrase, if you tick *Remember on this device*; the name you
-  gave this machine; the two switches; and the learned send pace per relay. Nothing that
-  crossed the room is ever written down. **Forget & wipe** removes the phrase and the machine
-  name, then reloads.
-* **Forget & wipe** asks once, in the page, and needs a second click to go through.
+* `localStorage` holds only: your phrase, if you tick *Remember on this device*, and the
+  learned send pace per relay. Nothing that crossed is ever written down. **Wipe** asks for
+  confirmation, then removes the phrase and reloads.
 * Private keys exist only in RAM and are discarded when the tab closes.
 
 ### “Record now, decrypt later”
@@ -345,14 +331,11 @@ incompressible pastes, padding boundaries, malformed and forged frames, tamperin
 wrong-phrase isolation, reconnection, deliberate frame loss and repair, congestion control,
 the circuit breaker, relay failover, request cost, and wipe.
 
-It also covers the experience, because it is load-bearing: that both machines derive an
-identical room mark and that different rooms look different, that a rename crosses to the
-other side, that sent and received share one timeline in the right order, that an arrival
-while the tab is unattended reaches the title and the favicon and does **not** reach the
-clipboard, that returning to the tab does put it on the clipboard, and that turning
-auto-copy off really turns it off.
+It also covers the experience, because it is load-bearing: that an arrival while the tab is
+unattended reaches the tab title, that returning to the tab clears it, and that nothing ever
+reaches the clipboard without an explicit click.
 
-**124 tests pass** as of v1.2.0.
+**Tests pass** as of v1.3.0.
 
 **It runs against a local relay** (`test/relay.mjs`, an ntfy-compatible mock with no
 dependencies), for two reasons. Hammering a free public service to test our own state
