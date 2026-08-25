@@ -1396,11 +1396,10 @@ function fallbackCopy(text, done) {
 function renderPhrase(words) {
   var g = $("wordGrid");
   g.innerHTML = "";
-  words.forEach(function (w, i) {
+  words.forEach(function (w) {
     var s = document.createElement("span"); s.className = "word";
-    var n = document.createElement("i"); n.textContent = String(i + 1);
-    var t = document.createElement("span"); t.textContent = w;
-    s.appendChild(n); s.appendChild(t); g.appendChild(s);
+    s.textContent = w;
+    g.appendChild(s);
   });
   g.dataset.phrase = words.join(" ");
   var bits = Math.floor(words.length * Math.log2(WORDS.length));
