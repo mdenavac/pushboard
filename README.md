@@ -335,7 +335,7 @@ It also covers the experience, because it is load-bearing: that an arrival while
 unattended reaches the tab title, that returning to the tab clears it, and that nothing ever
 reaches the clipboard without an explicit click.
 
-**Tests pass** as of v1.3.0.
+**106 tests pass** as of v1.3.0.
 
 **It runs against a local relay** (`test/relay.mjs`, an ntfy-compatible mock with no
 dependencies), for two reasons. Hammering a free public service to test our own state
